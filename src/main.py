@@ -1,14 +1,35 @@
+from contextlib import asynccontextmanager
+
 import uvicorn
 from fastapi import FastAPI
 
+from .api.v1.routers import health
 
 
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """
+    Lifecycle manager для FastAPI
 
-app = FastAPI()
+    Выполняется при:
+    - startup: настройка логирования
+    - shutdown: закрытие подключений к БД
+    """
+
+    print("🟢 App star 🟢") # Startup
+    yield
+    print("🔴 App stop 🔴") # Shutdown
 
 
-# ========== ROOT ENDPOINT ==========
+
+app = FastAPI(
+    description="REST API для управления библиотечным каталогом",
+    lifespan=lifespan,
+)
+
+
+# ==================== ROOT ENDPOINT ====================
 
 @app.get("/")
 async def root():
@@ -16,10 +37,18 @@ async def root():
         "message": "This is production-control",
     }
 
-# ================ RUN ===============
+# ====================== ROUTERS ========================
+
+# API v1
+app.include_router(
+    health.router,
+)
+
+
+
+# ========================= RUN ==========================
 
 if __name__ == "__main__":
-    import uvicorn
 
     uvicorn.run(
         "main:app",
