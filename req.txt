@@ -1,0 +1,11 @@
+fastapi[standard]
+uvicorn[standard]
+SQLAlchemy[asyncio]>=2.0,<2.1
+asyncpg
+redis
+celery[redis]>=5.3,<6
+flower
+minio
+? aio-pika
+alembic
+pydantic>=2,<3
