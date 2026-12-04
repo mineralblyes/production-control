@@ -6,6 +6,6 @@ redis
 celery[redis]>=5.3,<6
 flower
 minio
-? aio-pika
+aio-pika
 alembic
 pydantic>=2,<3

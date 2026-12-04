@@ -8,4 +8,5 @@ export PYTHONIOENCODING := utf-8
 
 
 api:
+	@echo DOCS: http://127.0.0.1:8000/docs
 	$(PYTHON) -m uvicorn $(APP) --reload

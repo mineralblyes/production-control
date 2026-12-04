@@ -1,5 +1,6 @@
-#
+# 
 production-control.md
+
 
 # Byte-compiled / optimized / DLL files
 __pycache__/
@@ -223,3 +224,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Agents
+AGENTS.md
