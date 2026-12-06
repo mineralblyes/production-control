@@ -2,8 +2,9 @@ import asyncio
 import logging
 from datetime import UTC, datetime
 
-from ...api.v1.schemas.batch import BatchCreate, BatchDetail, BatchUpdate, ShowBatch, SkippedBatch
-from ...core.cache import invalidate_batch_cache
+from ...api.v1.schemas.batch import BatchCreate, BatchDetail, BatchListItem, BatchListParams, BatchUpdate, ShowBatch, SkippedBatch
+from ...api.v1.schemas.pagination import PaginatedResponse
+from ...core.cache import cached, invalidate_batch_cache, invalidate_batch_list_cache
 from ...core.exceptions import AppException
 from ...data.repositories.batch_repository import BatchRepository
 from ...data.repositories.webhook_repository import WebhookRepository
@@ -78,6 +79,8 @@ class BatchService:
                         },
                     ))
 
+        if created:
+            await invalidate_batch_list_cache()
         await self._enqueue_deliveries(delivery_ids)
         return {"created": created, "skipped": skipped}
 
@@ -86,6 +89,28 @@ class BatchService:
 
 
 
+
+    @cached(ttl=60, key_prefix="batches_list", response_model=PaginatedResponse[BatchListItem])
+    async def get_batches(self, filters: BatchListParams) -> PaginatedResponse[BatchListItem]:
+        rows, total = await self.batch_repository.find_by_filters(
+            is_closed=filters.is_closed,
+            batch_number=filters.batch_number,
+            batch_date=filters.batch_date,
+            batch_date_from=filters.date_from,
+            batch_date_to=filters.date_to,
+            work_center_identifier=filters.work_center_identifier,
+            shift=filters.shift,
+            offset=filters.offset,
+            limit=filters.limit,
+        )
+        items = [
+            BatchListItem.model_validate(
+                {**vars(batch), "work_center": center, "work_center_identifier": center.identifier},
+                from_attributes=True,
+            )
+            for batch, center in rows
+        ]
+        return PaginatedResponse[BatchListItem](items=items, total=total, offset=filters.offset, limit=filters.limit)
 
     async def get_batch(self, batch_id: int) -> BatchDetail:
         details = await self.batch_repository.find_details(batch_id)

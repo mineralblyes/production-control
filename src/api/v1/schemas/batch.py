@@ -4,6 +4,7 @@ from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from .pagination import PaginationParams
 from .product import ProductRead
 from .work_center import WorkCenterRead
 
@@ -122,6 +123,27 @@ class BatchDetail(BaseModel):
 
 class ShowBatch(BatchBase, BatchDetail):
     pass
+
+
+class BatchListItem(BatchBase):
+    id: int
+    work_center: WorkCenterRead
+
+
+class BatchListParams(PaginationParams):
+    is_closed: bool | None = None
+    batch_number: int | None = Field(None, ge=-2_147_483_648, le=2_147_483_647)
+    batch_date: date | None = None
+    date_from: date | None = None
+    date_to: date | None = None
+    work_center_identifier: str | None = Field(None, min_length=1, max_length=100)
+    shift: str | None = Field(None, min_length=1, max_length=100)
+
+    @model_validator(mode="after")
+    def check_date_range(self):
+        if self.date_from is not None and self.date_to is not None and self.date_from > self.date_to:
+            raise ValueError("date_from должен быть не позже date_to")
+        return self
 
 
 class BatchUpdate(BaseModel):

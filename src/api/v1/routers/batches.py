@@ -3,8 +3,8 @@ from typing import Annotated
 from ....core.dependencies import get_batch_service
 from ....domain.services.batch_service import BatchService
 from ..schemas.pagination import PaginatedResponse
-from fastapi import APIRouter, Depends
-from ..schemas.batch import BatchCreateResponse, BatchCreate, BatchDetail, ShowBatch, BatchUpdate
+from fastapi import APIRouter, Depends, Query
+from ..schemas.batch import BatchCreateResponse, BatchCreate, BatchDetail, BatchListItem, BatchListParams, BatchUpdate
 
 
 
@@ -38,13 +38,16 @@ async def create_batch(
 
 
 @router.get(
-    "/",
-    response_model = PaginatedResponse[ShowBatch],
+    "",
+    response_model = PaginatedResponse[BatchListItem],
     summary = "Список партий",
     description = "Возвращает партии с фильтрацией и пагинацией. Сортирует список от новых партий к старым.",
 )
-async def get_books():
-    return
+async def get_batches(
+    filters: Annotated[BatchListParams, Query()],
+    service: Annotated[BatchService, Depends(get_batch_service)],
+) -> PaginatedResponse[BatchListItem]:
+    return await service.get_batches(filters)
 
 
 

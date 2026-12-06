@@ -76,9 +76,9 @@ class BatchRepository(BaseRepository[Batch]):
         shift: str | None = None,
         offset: int = 0,
         limit: int = 20,
-        ) -> tuple[list[Batch], int]:
+        ) -> tuple[list[tuple[Batch, WorkCenter]], int]:
         
-        query = select(Batch)
+        query = select(Batch, WorkCenter).join(WorkCenter)
 
         if is_closed is not None:
             query = query.where(Batch.is_closed == is_closed)
@@ -96,18 +96,17 @@ class BatchRepository(BaseRepository[Batch]):
             query = query.where(Batch.batch_date <= batch_date_to)
 
         if work_center_identifier is not None:
-            query = query.join(
-                WorkCenter,
-                Batch.work_center_id == WorkCenter.id).where(
-                WorkCenter.identifier == work_center_identifier)
+            query = query.where(WorkCenter.identifier == work_center_identifier)
 
 
         if shift is not None:
             query = query.where(Batch.shift == shift)
 
         # Считаем все подходящие партии до ограничения страницы.
-        count_query = select(func.count()).select_from(query.subquery())
+        count_query = select(func.count()).select_from(query.with_only_columns(Batch.id).subquery())
         total = await self.session.scalar(count_query) or 0
+        if offset >= total:
+            return [], total
 
         query = (
             query
@@ -117,6 +116,6 @@ class BatchRepository(BaseRepository[Batch]):
             )
 
         result = await self.session.execute(query)
-        return list(result.scalars().all()), total
+        return [(batch, work_center) for batch, work_center in result], total
 
     
