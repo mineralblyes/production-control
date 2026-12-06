@@ -33,9 +33,8 @@ class Batch(Base):
         index=True,
     )
     task_description: Mapped[str] = mapped_column(
-        String(500),
+        String(2000),
         nullable=False,
-        index=True,
     )
     work_center_id: Mapped[int] = mapped_column(
         ForeignKey("work_centers.id"),
@@ -63,9 +62,8 @@ class Batch(Base):
         index=True,
     )
     nomenclature: Mapped[str] = mapped_column(
-        String(100),        # например, «Болт М10х50»
+        String(2000),       # например, «Болт М10х50»
         nullable=False,
-        index=True,
     )
     ekn_code: Mapped[str] = mapped_column(
         String(100),
