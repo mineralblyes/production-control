@@ -1,5 +1,3 @@
-import asyncio
-import logging
 from datetime import UTC, datetime
 
 from ...api.v1.schemas.batch import BatchCreate, BatchDetail, BatchListItem, BatchListParams, BatchUpdate, ShowBatch, SkippedBatch
@@ -9,9 +7,7 @@ from ...core.exceptions import AppException
 from ...data.repositories.batch_repository import BatchRepository
 from ...data.repositories.webhook_repository import WebhookRepository
 from ...data.repositories.work_center_repository import WorkCenterRepository
-from ...tasks.webhooks import send_webhook_delivery
-
-logger = logging.getLogger(__name__)
+from ...tasks.webhooks import enqueue_webhook_deliveries
 
 
 class BatchService:
@@ -81,7 +77,7 @@ class BatchService:
 
         if created:
             await invalidate_batch_list_cache()
-        await self._enqueue_deliveries(delivery_ids)
+        await enqueue_webhook_deliveries(delivery_ids)
         return {"created": created, "skipped": skipped}
 
 
@@ -197,16 +193,8 @@ class BatchService:
 
         if changes:
             await invalidate_batch_cache(batch_id)
-        await self._enqueue_deliveries(delivery_ids)
+        await enqueue_webhook_deliveries(delivery_ids)
         return result
-
-    @staticmethod
-    async def _enqueue_deliveries(delivery_ids: list[int]) -> None:
-        for delivery_id in delivery_ids:
-            try:
-                await asyncio.to_thread(send_webhook_delivery.delay, delivery_id)
-            except Exception:
-                logger.exception("Не удалось поставить webhook-доставку %s в очередь", delivery_id)
 
 
 

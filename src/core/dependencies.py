@@ -24,4 +24,4 @@ def get_batch_service(session: Annotated[AsyncSession, Depends(get_db)]) -> Batc
 
 
 def get_product_service(session: Annotated[AsyncSession, Depends(get_db)]) -> ProductService:
-    return ProductService(BatchRepository(session), ProductRepository(session))
+    return ProductService(BatchRepository(session), ProductRepository(session), WebhookRepository(session))

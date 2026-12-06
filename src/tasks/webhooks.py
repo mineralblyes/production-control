@@ -2,6 +2,7 @@ import asyncio
 import hashlib
 import hmac
 import json
+import logging
 from datetime import UTC, datetime, timedelta
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
@@ -13,6 +14,17 @@ from sqlalchemy.exc import SQLAlchemyError
 from ..celery_app import celery_app
 from ..core.database import async_session_maker, dispose_engine
 from ..data.models.webhook import WebhookDelivery, WebhookSubscription
+
+
+logger = logging.getLogger(__name__)
+
+
+async def enqueue_webhook_deliveries(delivery_ids: list[int]) -> None:
+    for delivery_id in delivery_ids:
+        try:
+            await asyncio.to_thread(send_webhook_delivery.delay, delivery_id)
+        except Exception:
+            logger.exception("Не удалось поставить webhook-доставку %s в очередь", delivery_id)
 
 
 class _NoRedirect(HTTPRedirectHandler):

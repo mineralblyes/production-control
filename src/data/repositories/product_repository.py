@@ -1,6 +1,7 @@
 
 
 
+from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -26,5 +27,5 @@ class ProductRepository(BaseRepository[Product]):
         return set(await self.session.scalars(statement, rows))
         
 
-    def aggregate_by_one(self,):
-        pass
+    async def find_by_code(self, code: str) -> Product | None:
+        return await self.session.scalar(select(Product).where(Product.unique_code == code))

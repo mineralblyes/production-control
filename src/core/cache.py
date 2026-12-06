@@ -58,25 +58,23 @@ def cached[Result: BaseModel](*, ttl: int, key_prefix: str, response_model: type
     return decorate
 
 
-async def _invalidate_batch_keys(batch_id: int | None = None) -> None:
+async def invalidate_batch_cache(batch_id: int | None = None, *, include_list: bool = True) -> None:
     try:
         async with _redis() as redis:
             async with redis.pipeline() as cache:
-                cache.incr("batches_list_generation")
+                if include_list:
+                    cache.incr("batches_list_generation")
                 cache.delete("dashboard_stats")
                 if batch_id is not None:
                     cache.incr("batch_detail_generation")
                     cache.delete(f"batch_detail:{batch_id}", f"batch_statistics:{batch_id}")
                 await cache.execute()
-            async for key in redis.scan_iter(match="batches_list:*"):
-                await redis.delete(key)
+            if include_list:
+                async for key in redis.scan_iter(match="batches_list:*"):
+                    await redis.delete(key)
     except RedisError:
         logger.exception("Не удалось сбросить кэш партий")
 
 
 async def invalidate_batch_list_cache() -> None:
-    await _invalidate_batch_keys()
-
-
-async def invalidate_batch_cache(batch_id: int) -> None:
-    await _invalidate_batch_keys(batch_id)
+    await invalidate_batch_cache()

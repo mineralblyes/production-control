@@ -1,10 +1,13 @@
 from typing import Annotated
 
-from ....core.dependencies import get_batch_service
+from ....core.dependencies import get_batch_service, get_product_service
 from ....domain.services.batch_service import BatchService
+from ....domain.services.product_service import ProductService
+from ....tasks.webhooks import enqueue_webhook_deliveries
 from ..schemas.pagination import PaginatedResponse
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, Query
 from ..schemas.batch import BatchCreateResponse, BatchCreate, BatchDetail, BatchListItem, BatchListParams, BatchUpdate
+from ..schemas.product import ProductAggregate, ProductRead
 
 
 
@@ -87,6 +90,19 @@ async def update_batch(
 
 
 
+
+
+@router.post("/{batch_id}/aggregate", response_model=ProductRead)
+async def aggregate_product(
+    batch_id: int,
+    data: ProductAggregate,
+    background_tasks: BackgroundTasks,
+    service: Annotated[ProductService, Depends(get_product_service)],
+) -> ProductRead:
+    product, delivery_ids = await service.aggregate_product(batch_id, data.unique_code)
+    if delivery_ids:
+        background_tasks.add_task(enqueue_webhook_deliveries, delivery_ids)
+    return product
 
 
 @router.delete(

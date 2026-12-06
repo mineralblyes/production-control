@@ -17,10 +17,18 @@ def _status_code_name(status_code: int) -> str:
 
 
 class AppException(Exception):
-    def __init__(self, message: str, status_code: int = 400, code: str | None = None):
+    def __init__(
+        self,
+        message: str,
+        status_code: int = 400,
+        code: str | None = None,
+        *,
+        extra: dict[str, str | None] | None = None,
+    ):
         self.message = message
         self.status_code = status_code
         self.code = code or _status_code_name(status_code)
+        self.extra = extra or {}
         super().__init__(message)
 
 
@@ -29,7 +37,7 @@ def register_exception_handlers(app: FastAPI) -> None:
     async def app_error(request: Request, exc: AppException):
         return JSONResponse(
             status_code=exc.status_code,
-            content={"detail": exc.message, "code": exc.code},
+            content={**exc.extra, "detail": exc.message, "code": exc.code},
         )
 
     @app.exception_handler(RequestValidationError)

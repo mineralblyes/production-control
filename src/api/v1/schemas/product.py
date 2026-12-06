@@ -4,6 +4,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, Field, StrictInt
 
 
+ProductCode = Annotated[str, Field(min_length=1, max_length=200, pattern=r"^[^\x00]+$")]
 
 class ProductBase(BaseModel):
     pass
@@ -18,7 +19,11 @@ class ProductRead(BaseModel):
 
 class ProductCreate(BaseModel):
     batch_id: StrictInt
-    unique_codes: list[Annotated[str, Field(min_length=1, max_length=200, pattern=r"^[^\x00]+$")]]
+    unique_codes: list[ProductCode]
+
+
+class ProductAggregate(BaseModel):
+    unique_code: ProductCode
 
 
 class SkippedProduct(BaseModel):
