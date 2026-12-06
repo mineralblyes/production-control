@@ -1,5 +1,5 @@
 from fastapi import APIRouter
-from ..schemas.common import HealthCheckResponse
+from ..schemas.health import HealthCheckResponse
 
 
 

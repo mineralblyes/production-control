@@ -1,0 +1,138 @@
+from datetime import UTC, date, datetime
+from typing import Literal
+from zoneinfo import ZoneInfo
+
+from pydantic import BaseModel, Field, model_validator
+
+from .product import ProductRead
+from .work_center import WorkCenterRead
+
+
+class BatchBase(BaseModel):
+    """Базовая схема партии с общими полями"""
+    is_closed: bool = False
+    closed_at: datetime | None = None
+    task_description: str = Field(max_length=2000)
+    work_center_identifier: str = Field(min_length=1, max_length=100)
+    shift: str = Field(min_length=1, max_length=100)
+    team: str = Field(min_length=1, max_length=100)
+    batch_number: int
+    batch_date: date
+    nomenclature: str = Field(min_length=1, max_length=2000)
+    ekn_code: str = Field(min_length=1, max_length=100)
+    shift_start: datetime
+    shift_end: datetime
+
+    @model_validator(mode="after")
+    def check_shift_time(self):
+        for field in ("shift_start", "shift_end"):
+            value = getattr(self, field)
+            if value.utcoffset() is None:
+                value = value.replace(tzinfo=ZoneInfo("Europe/Moscow"))
+            setattr(self, field, value.astimezone(UTC))
+        if self.shift_end <= self.shift_start:
+            raise ValueError("shift_end должен быть позже shift_start")
+        return self
+
+
+
+class SkippedBatch(BaseModel):
+    batch_number: int
+    batch_date: date
+    reason: Literal["already_exists"]
+
+
+class BatchCreateResponse(BaseModel):
+    created: list[ShowBatch]
+    skipped: list[SkippedBatch]
+
+
+
+class BatchCreate(BatchBase):
+    """Схема для создания партии"""
+    is_closed: bool = Field(default=False, validation_alias="СтатусЗакрытия")
+    task_description: str = Field(max_length=2000, validation_alias="ПредставлениеЗаданияНаСмену")
+    work_center_identifier: str = Field(min_length=1, max_length=100, validation_alias="ИдентификаторРЦ")
+    work_center_name: str = Field(min_length=1, max_length=100, validation_alias="РабочийЦентр")
+    shift: str = Field(min_length=1, max_length=100, validation_alias="Смена")
+    team: str = Field(min_length=1, max_length=100, validation_alias="Бригада")
+    batch_number: int = Field(ge=-2_147_483_648, le=2_147_483_647, validation_alias="НомерПартии")
+    batch_date: date = Field(validation_alias="ДатаПартии")
+    nomenclature: str = Field(min_length=1, max_length=2000, validation_alias="Номенклатура")
+    ekn_code: str = Field(min_length=1, max_length=100, validation_alias="КодЕКН")
+    shift_start: datetime = Field(validation_alias="ДатаВремяНачалаСмены")
+    shift_end: datetime = Field(validation_alias="ДатаВремяОкончанияСмены")
+
+    model_config = {
+        "json_schema_extra": {
+            "examples": [
+                {
+                    "СтатусЗакрытия": False,
+                    "ПредставлениеЗаданияНаСмену": "Изготовить 1000 болтов М10",
+                    "РабочийЦентр": "Цех №1",
+                    "Смена": "1 смена",
+                    "Бригада": "Бригада Иванова",
+                    "НомерПартии": 22222,
+                    "ДатаПартии": "2024-01-30",
+                    "Номенклатура": "Болт М10х50",
+                    "КодЕКН": "EKN-12345",
+                    "ИдентификаторРЦ": "RC-001",
+                    "ДатаВремяНачалаСмены": "2024-01-30T08:00:00",
+                    "ДатаВремяОкончанияСмены": "2024-01-30T20:00:00"
+                }
+            ]
+        }
+    }
+
+
+
+class ShowBatch(BatchBase):
+    """Схема для отображения партии"""
+    id: int
+    is_closed: bool = False
+    closed_at: datetime | None = None
+    batch_number: int
+    batch_date: date
+    nomenclature: str = Field(min_length=1, max_length=2000)
+    work_center: WorkCenterRead
+    products: list[ProductRead]
+
+    model_config = {
+        "json_schema_extra": {
+            "examples": [
+                {
+                    "id": 1,
+                    "is_closed": False,
+                    "closed_at": None,
+                    "batch_number": 22222,
+                    "batch_date": "2024-01-30",
+                    "nomenclature": "Болт М10х50",
+                    "work_center": {"id": 1, "identifier": "RC-001", "name": "Цех №1"},
+                    "products": [
+                        {"id": 1, "unique_code": "12gRV60MMsn1", "is_aggregated": False, "aggregated_at": None}
+                    ]
+                }
+            ]
+        }
+    }
+
+
+
+
+class BatchUpdate(BaseModel):
+    """Схема для обновления партии (всё опционально кроме: id, batch_number, batch_date)"""
+    ### id: int
+    is_closed: bool | None = None
+    closed_at: datetime | None = None
+    task_description: str | None = Field(None, max_length=2000)
+    work_center_identifier: str | None = Field(None, min_length=1, max_length=100)
+    shift: str | None = Field(None, min_length=1, max_length=100)
+    team: str | None = Field(None, min_length=1, max_length=100)
+    ### batch_number: int
+    ### batch_date: date
+    nomenclature: str | None = Field(None, min_length=1, max_length=2000)
+    ekn_code: str | None = Field(None, min_length=1, max_length=100)
+    shift_start: datetime | None = None
+    shift_end: datetime | None = None
+
+    model_config = {"extra": "forbid"}
