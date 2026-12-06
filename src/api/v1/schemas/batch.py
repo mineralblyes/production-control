@@ -12,7 +12,10 @@ from .work_center import WorkCenterRead
 def _as_utc(value: datetime) -> datetime:
     if value.utcoffset() is None:
         value = value.replace(tzinfo=ZoneInfo("Europe/Moscow"))
-    return value.astimezone(UTC)
+    try:
+        return value.astimezone(UTC)
+    except OverflowError as exc:
+        raise ValueError("Дата и время выходят за допустимый диапазон в UTC") from exc
 
 
 class BatchBase(BaseModel):

@@ -112,6 +112,7 @@ class BatchService:
         ]
         return PaginatedResponse[BatchListItem](items=items, total=total, offset=filters.offset, limit=filters.limit)
 
+    @cached(ttl=600, key_prefix="batch_detail", response_model=BatchDetail)
     async def get_batch(self, batch_id: int) -> BatchDetail:
         details = await self.batch_repository.find_details(batch_id)
         if details is None:
