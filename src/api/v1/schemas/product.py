@@ -1,6 +1,7 @@
-from datetime import datetime, date
+from datetime import datetime
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, StrictInt
 
 
 
@@ -16,7 +17,18 @@ class ProductRead(BaseModel):
 
 
 class ProductCreate(BaseModel):
-    pass
+    batch_id: StrictInt
+    unique_codes: list[Annotated[str, Field(min_length=1, max_length=200, pattern=r"^[^\x00]+$")]]
+
+
+class SkippedProduct(BaseModel):
+    code: str
+    reason: Literal["already_exists"] = "already_exists"
+
+
+class ProductCreateResponse(BaseModel):
+    created: int
+    skipped: list[SkippedProduct]
 
 
 

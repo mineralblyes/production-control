@@ -15,6 +15,11 @@ class BatchRepository(BaseRepository[Batch]):
     def __init__(self, session: AsyncSession):
         super().__init__(session, Batch)
 
+    async def find_for_update(self, batch_id: int) -> Batch | None:
+        if not -2_147_483_648 <= batch_id <= 2_147_483_647:
+            return None
+        return await self.session.get(Batch, batch_id, with_for_update=True)
+
     async def find_details(
         self, batch_id: int, *, for_update: bool = False,
     ) -> tuple[Batch, WorkCenter, list[Product]] | None:
