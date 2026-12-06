@@ -15,13 +15,16 @@ class BatchRepository(BaseRepository[Batch]):
     def __init__(self, session: AsyncSession):
         super().__init__(session, Batch)
 
-    async def find_details(self, batch_id: int) -> tuple[Batch, WorkCenter, list[Product]] | None:
+    async def find_details(
+        self, batch_id: int, *, for_update: bool = False,
+    ) -> tuple[Batch, WorkCenter, list[Product]] | None:
         if not -2_147_483_648 <= batch_id <= 2_147_483_647:
             return None
 
-        result = await self.session.execute(
-            select(Batch, WorkCenter).join(WorkCenter).where(Batch.id == batch_id)
-        )
+        query = select(Batch, WorkCenter).join(WorkCenter).where(Batch.id == batch_id)
+        if for_update:
+            query = query.with_for_update(of=Batch)
+        result = await self.session.execute(query)
         row = result.one_or_none()
         if row is None:
             return None

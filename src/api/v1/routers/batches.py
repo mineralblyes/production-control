@@ -4,7 +4,7 @@ from ....core.dependencies import get_batch_service
 from ....domain.services.batch_service import BatchService
 from ..schemas.pagination import PaginatedResponse
 from fastapi import APIRouter, Depends
-from ..schemas.batch import BatchCreateResponse, BatchCreate, ShowBatch, BatchUpdate
+from ..schemas.batch import BatchCreateResponse, BatchCreate, BatchDetail, ShowBatch, BatchUpdate
 
 
 
@@ -53,14 +53,14 @@ async def get_books():
 
 @router.get(
     "/{batch_id}",
-    response_model = ShowBatch,
+    response_model = BatchDetail,
     summary = "Данные партии",
     description = "Возвращает поля партии, её рабочий центр и список продукции. Если партия не найдена, отвечает 404.",
 )
 async def get_batch(
     batch_id: int,
     service: Annotated[BatchService, Depends(get_batch_service)],
-) -> ShowBatch:
+) -> BatchDetail:
     return await service.get_batch(batch_id)
 
 
@@ -69,13 +69,17 @@ async def get_batch(
 
 
 @router.patch(
-    "/{book_id}",
-    response_model = BatchUpdate,
+    "/{batch_id}",
+    response_model = BatchDetail,
     summary = "Изменение партии",
     description = "Изменяет поля партии, кроме ID, номера и даты. При закрытии устанавливает closed_at, при повторном открытии сбрасывает его.",
 )
-async def update_book():
-    return
+async def update_batch(
+    batch_id: int,
+    data: BatchUpdate,
+    service: Annotated[BatchService, Depends(get_batch_service)],
+) -> BatchDetail:
+    return await service.update_batch(batch_id, data)
 
 
 

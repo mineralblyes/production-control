@@ -24,6 +24,7 @@ class Settings(BaseSettings):
 
     DATABASE_URL: str
     database_pool_size: int = 10
+    redis_url: str = "redis://localhost:6379/0"
     celery_broker_url: str | None = None
     celery_result_backend: str | None = None
 

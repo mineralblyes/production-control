@@ -2,7 +2,8 @@ import asyncio
 import logging
 from datetime import UTC, datetime
 
-from ...api.v1.schemas.batch import BatchCreate, ShowBatch, SkippedBatch
+from ...api.v1.schemas.batch import BatchCreate, BatchDetail, BatchUpdate, ShowBatch, SkippedBatch
+from ...core.cache import invalidate_batch_cache
 from ...core.exceptions import AppException
 from ...data.repositories.batch_repository import BatchRepository
 from ...data.repositories.webhook_repository import WebhookRepository
@@ -77,11 +78,7 @@ class BatchService:
                         },
                     ))
 
-        for delivery_id in delivery_ids:
-            try:
-                await asyncio.to_thread(send_webhook_delivery.delay, delivery_id)
-            except Exception:
-                logger.exception("Не удалось поставить webhook-доставку %s в очередь", delivery_id)
+        await self._enqueue_deliveries(delivery_ids)
         return {"created": created, "skipped": skipped}
 
 
@@ -90,19 +87,14 @@ class BatchService:
 
 
 
-    async def get_batch(self, batch_id: int) -> ShowBatch:
+    async def get_batch(self, batch_id: int) -> BatchDetail:
         details = await self.batch_repository.find_details(batch_id)
         if details is None:
             raise AppException("Партия не найдена", status_code=404, code="batch_not_found")
 
         batch, work_center, products = details
-        return ShowBatch.model_validate(
-            {
-                **vars(batch),
-                "work_center_identifier": work_center.identifier,
-                "work_center": work_center,
-                "products": products,
-            },
+        return BatchDetail.model_validate(
+            {**vars(batch), "work_center": work_center, "products": products},
             from_attributes=True,
         )
 
@@ -110,14 +102,85 @@ class BatchService:
 
 
 
-    # async def update_batch() -> ShowBatch:
-    #     """
-    #     Обновить книгу.
+    async def update_batch(self, batch_id: int, data: BatchUpdate) -> BatchDetail:
+        delivery_ids = []
+        async with self.batch_repository.session.begin():
+            details = await self.batch_repository.find_details(batch_id, for_update=True)
+            if details is None:
+                raise AppException("Партия не найдена", status_code=404, code="batch_not_found")
 
-    #     Обновляются только переданные поля.
-    #     """
+            batch, work_center, products = details
+            values = data.model_dump(exclude_unset=True)
+            identifier = values.pop("work_center_identifier", None)
+            center_id = values.get("work_center_id")
 
-    #     return
+            if identifier is not None:
+                work_center = await self.work_center_repository.find_work_center_by_identifier(identifier)
+            elif center_id is not None:
+                work_center = await self.work_center_repository.find_by_id(center_id)
+
+            if work_center is None:
+                raise AppException("Рабочий центр не найден", status_code=404, code="work_center_not_found")
+                
+            if identifier is not None:
+                values["work_center_id"] = work_center.id
+
+            if values.get("shift_end", batch.shift_end) <= values.get("shift_start", batch.shift_start):
+                raise AppException("shift_end должен быть позже shift_start", status_code=422, code="validation_error")
+
+            now = datetime.now(UTC)
+            status_changed = values.get("is_closed", batch.is_closed) != batch.is_closed
+            closing = status_changed and values["is_closed"]
+            if status_changed:
+                values["closed_at"] = now if closing else None
+
+            changes = {field: value for field, value in values.items() if getattr(batch, field) != value}
+            for field, value in changes.items():
+                setattr(batch, field, value)
+
+            result = BatchDetail.model_validate(
+                {**vars(batch), "work_center": work_center, "products": products},
+                from_attributes=True,
+            )
+            events: list[tuple[str, dict[str, object]]] = []
+            timestamp = now.isoformat().replace("+00:00", "Z")
+            if closing:
+                total = len(products)
+                aggregated = sum(product.is_aggregated for product in products)
+                events.append(("batch_closed", {
+                    "id": batch.id,
+                    "batch_number": batch.batch_number,
+                    "closed_at": timestamp,
+                    "statistics": {
+                        "total_products": total,
+                        "aggregated": aggregated,
+                        "aggregation_rate": aggregated / total * 100 if total else 0.0,
+                    },
+                }))
+
+            updated_fields = changes.keys() - {"is_closed", "closed_at"} if status_changed else changes.keys()
+            if updated_fields:
+                events.append(("batch_updated", {"id": batch.id, "changed_fields": sorted(updated_fields)}))
+
+            for event, event_data in events:
+                delivery_ids.extend(await self.webhook_repository.create_deliveries(event, {
+                    "event": event,
+                    "data": event_data,
+                    "timestamp": timestamp,
+                }))
+
+        if changes:
+            await invalidate_batch_cache(batch_id)
+        await self._enqueue_deliveries(delivery_ids)
+        return result
+
+    @staticmethod
+    async def _enqueue_deliveries(delivery_ids: list[int]) -> None:
+        for delivery_id in delivery_ids:
+            try:
+                await asyncio.to_thread(send_webhook_delivery.delay, delivery_id)
+            except Exception:
+                logger.exception("Не удалось поставить webhook-доставку %s в очередь", delivery_id)
 
 
 

@@ -2,10 +2,16 @@ from datetime import UTC, date, datetime
 from typing import Literal
 from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from .product import ProductRead
 from .work_center import WorkCenterRead
+
+
+def _as_utc(value: datetime) -> datetime:
+    if value.utcoffset() is None:
+        value = value.replace(tzinfo=ZoneInfo("Europe/Moscow"))
+    return value.astimezone(UTC)
 
 
 class BatchBase(BaseModel):
@@ -26,10 +32,7 @@ class BatchBase(BaseModel):
     @model_validator(mode="after")
     def check_shift_time(self):
         for field in ("shift_start", "shift_end"):
-            value = getattr(self, field)
-            if value.utcoffset() is None:
-                value = value.replace(tzinfo=ZoneInfo("Europe/Moscow"))
-            setattr(self, field, value.astimezone(UTC))
+            setattr(self, field, _as_utc(getattr(self, field)))
         if self.shift_end <= self.shift_start:
             raise ValueError("shift_end должен быть позже shift_start")
         return self
@@ -86,7 +89,7 @@ class BatchCreate(BatchBase):
 
 
 
-class ShowBatch(BatchBase):
+class BatchDetail(BaseModel):
     """Схема для отображения партии"""
     id: int
     is_closed: bool = False
@@ -117,6 +120,8 @@ class ShowBatch(BatchBase):
     }
 
 
+class ShowBatch(BatchBase, BatchDetail):
+    pass
 
 
 class BatchUpdate(BaseModel):
@@ -125,6 +130,7 @@ class BatchUpdate(BaseModel):
     is_closed: bool | None = None
     closed_at: datetime | None = None
     task_description: str | None = Field(None, max_length=2000)
+    work_center_id: int | None = Field(None, ge=-2_147_483_648, le=2_147_483_647)
     work_center_identifier: str | None = Field(None, min_length=1, max_length=100)
     shift: str | None = Field(None, min_length=1, max_length=100)
     team: str | None = Field(None, min_length=1, max_length=100)
@@ -136,3 +142,17 @@ class BatchUpdate(BaseModel):
     shift_end: datetime | None = None
 
     model_config = {"extra": "forbid"}
+
+    @field_validator("closed_at", "shift_start", "shift_end")
+    @classmethod
+    def normalize_datetime(cls, value: datetime | None) -> datetime | None:
+        return _as_utc(value) if value is not None else None
+
+    @model_validator(mode="after")
+    def check_fields(self):
+        for field in self.model_fields_set - {"closed_at"}:
+            if getattr(self, field) is None:
+                raise ValueError(f"{field} не может быть null")
+        if self.work_center_id is not None and self.work_center_identifier is not None:
+            raise ValueError("Передай только один идентификатор рабочего центра")
+        return self
