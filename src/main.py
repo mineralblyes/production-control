@@ -11,9 +11,11 @@ from fastapi.responses import HTMLResponse
 from .api.v1.routers import health, batches, products, tasks, webhooks, analytics
 from .core.config import settings
 from .core.database import dispose_engine, init_db
+from .core.exceptions import register_exception_handlers
 
 
 FRONTEND_INDEX = Path(__file__).resolve().parent.parent / "frontend" / "index.html"
+
 
 
 
@@ -29,7 +31,7 @@ async def lifespan(app: FastAPI):
     """
 
     try:
-        # await init_db()        # Разкомментить когда есть PostgreSQL
+        # await init_db()         # Разкомментить когда есть PostgreSQL
         print("🟢 App start 🟢") # Startup
         yield
     finally:
@@ -46,6 +48,8 @@ app = FastAPI(
     redoc_url=settings.redoc_url,
     lifespan = lifespan,
 )
+register_exception_handlers(app)
+
 
 
 # ============================================== ROOT ENDPOINT ===========================================
@@ -75,6 +79,7 @@ async def root():
 
 # ================================================ ROUTERS ================================================
 
+
 # API v1
 app.include_router(
     health.router,
@@ -99,9 +104,11 @@ app.include_router(
 # app.include_router(
 #     analytics.router,
 #     prefix=settings.api_v1_prefix,
-)
+# )
+
 
 # ================================================= RUN ==================================================
+
 
 if __name__ == "__main__":
     import uvicorn

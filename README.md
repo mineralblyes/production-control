@@ -1,44 +1,43 @@
-# production-control
+# Production Control
 
+Backend для учёта производственных партий на FastAPI. Проект находится в разработке; требования описаны в [техническом задании](production-control.md).
 
-```
-production-control/
-│
-├── src/
-│   ├── api/v1/
-│   │   ├── routers/        # batches.py, products.py, webhooks.py, tasks.py, analytics.py
-│   │   └── schemas/        # batch.py, product.py, webhook.py, task.py, common.py
-│   │
-│   ├── core/               # config.py, database.py, exceptions.py, cache.py, dependencies.py
-│   ├── data/
-│   │   ├── models/         # batch.py, product.py, work_center.py, webhook.py
-│   │   └── repositories/   # base_repository.py, batch_repository.py, product_repository.py, webhook_repository.py
-│   │
-│   ├── domain/
-│   │   ├── services/       # batch_service.py, product_service.py, webhook_service.py, analytics_service.py
-│   │   └── exceptions/
-│   │
-│   ├── tasks/              # aggregation.py, reports.py, imports.py, exports.py, webhooks.py, scheduled.py
-│   ├── storage/            # minio_service.py
-│   ├── utils/              # excel_parser.py, excel_generator.py, pdf_generator.py, hmac_utils.py
-│   ├── celery_app.py
-│   └── main.py
-│
-├── alembic/
-├── tests/                  # unit/, integration/, conftest.py
-├── scripts/init_minio.py
-├── docker-compose.yml
-├── Dockerfile
-├── .env.example
-├── pyproject.toml
-└── README.md
-```
+## Текущее состояние
 
+- В API подключены проверка состояния `/api/v1/health/` и маршруты партий. Создание партий реализовано, но полный сценарий на работающей БД ещё не проверен; остальные маршруты партий не завершены.
+- В Compose определены PostgreSQL, RabbitMQ, Redis, API, Celery worker и Beat. Конфигурация Compose проверена, запуск контейнеров и доставка `batch_created` пока не проверены.
+- Маршруты управления webhook-подписками пока не подключены к API. Код создания и отправки доставок есть, но сквозной сценарий с подпиской не проверен.
+- Начальная миграция пяти таблиц находится в `alembic/versions/`. Её применение к БД ещё не проверено.
 
-## установка зависимостей
+## Запуск
+
+Требуются Docker и Docker Compose. При отсутствии `.env` создаётся копия `.env.example`:
+
 ```bash
-uv init --no-package --python 3.14
-uv add -r req.txt
-uv add --dev -r req-dev.txt
+test -f .env || cp .env.example .env
 ```
 
+Сервисы запускаются командой:
+
+```bash
+docker compose up --build -d
+```
+
+После первого запуска схема БД создаётся командой:
+
+```bash
+docker compose exec api alembic upgrade head
+```
+
+После запуска API доступен по адресу `http://localhost:8000`, документация маршрутов — по адресу `http://localhost:8000/docs`. Состояние контейнеров выводит `docker compose ps`.
+
+Проверка полного сценария создания партии остаётся следующим этапом разработки.
+
+
+### Docker
+
+```bash
+docker compose up -d
+docker compose up -d --build
+docker compose up -d --build --force-recreate api
+```
