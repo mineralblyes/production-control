@@ -14,7 +14,7 @@ from .core.database import dispose_engine, init_db
 from .core.exceptions import register_exception_handlers
 
 
-FRONTEND_INDEX = Path(__file__).resolve().parent.parent / "frontend" / "index.html"
+FRONTEND_INDEX = Path(__file__).resolve().parent.parent / "index.html"
 
 
 
