@@ -93,10 +93,10 @@ app.include_router(
     products.router,
     prefix=settings.api_v1_prefix,
 )
-# app.include_router(
-#     tasks.router,
-#     prefix=settings.api_v1_prefix,
-# )
+app.include_router(
+    tasks.router,
+    prefix=settings.api_v1_prefix,
+)
 # app.include_router(
 #     webhooks.router,
 #     prefix=settings.api_v1_prefix,
