@@ -6,6 +6,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models.batch import Batch
+from ..models.product import Product
 from .base_repository import BaseRepository
 
 
@@ -13,6 +14,23 @@ class BatchRepository(BaseRepository[Batch]):
     
     def __init__(self, session: AsyncSession):
         super().__init__(session, Batch)
+
+    async def find_details(self, batch_id: int) -> tuple[Batch, WorkCenter, list[Product]] | None:
+        if not -2_147_483_648 <= batch_id <= 2_147_483_647:
+            return None
+
+        result = await self.session.execute(
+            select(Batch, WorkCenter).join(WorkCenter).where(Batch.id == batch_id)
+        )
+        row = result.one_or_none()
+        if row is None:
+            return None
+
+        batch, work_center = row
+        products = await self.session.scalars(
+            select(Product).where(Product.batch_id == batch_id).order_by(Product.id)
+        )
+        return batch, work_center, list(products)
 
     async def create_if_missing(self, **values) -> Batch | None:
         result = await self.session.execute(

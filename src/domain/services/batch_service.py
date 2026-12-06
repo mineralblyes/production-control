@@ -3,6 +3,7 @@ import logging
 from datetime import UTC, datetime
 
 from ...api.v1.schemas.batch import BatchCreate, ShowBatch, SkippedBatch
+from ...core.exceptions import AppException
 from ...data.repositories.batch_repository import BatchRepository
 from ...data.repositories.webhook_repository import WebhookRepository
 from ...data.repositories.work_center_repository import WorkCenterRepository
@@ -89,14 +90,21 @@ class BatchService:
 
 
 
-    # async def get_batch(self,) -> ShowBatch:
-    #     """
-    #     Получить книгу по ID.
+    async def get_batch(self, batch_id: int) -> ShowBatch:
+        details = await self.batch_repository.find_details(batch_id)
+        if details is None:
+            raise AppException("Партия не найдена", status_code=404, code="batch_not_found")
 
-    #     Raises:
-    #         BookNotFoundException: Если книга не найдена
-    #     """
-    #     return
+        batch, work_center, products = details
+        return ShowBatch.model_validate(
+            {
+                **vars(batch),
+                "work_center_identifier": work_center.identifier,
+                "work_center": work_center,
+                "products": products,
+            },
+            from_attributes=True,
+        )
 
 
 

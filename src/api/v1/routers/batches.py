@@ -52,13 +52,16 @@ async def get_books():
 
 
 @router.get(
-    "/{book_id}",
+    "/{batch_id}",
     response_model = ShowBatch,
     summary = "Данные партии",
     description = "Возвращает поля партии, её рабочий центр и список продукции. Если партия не найдена, отвечает 404.",
 )
-async def get_book():
-    return
+async def get_batch(
+    batch_id: int,
+    service: Annotated[BatchService, Depends(get_batch_service)],
+) -> ShowBatch:
+    return await service.get_batch(batch_id)
 
 
 
