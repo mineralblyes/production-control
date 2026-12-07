@@ -4,9 +4,8 @@ import hmac
 import json
 import logging
 from datetime import UTC, datetime, timedelta
-from urllib.error import HTTPError, URLError
-from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+import httpx
 from pydantic import HttpUrl, ValidationError
 from sqlalchemy import and_, or_, select
 from sqlalchemy.exc import SQLAlchemyError
@@ -27,19 +26,14 @@ async def enqueue_webhook_deliveries(delivery_ids: list[int]) -> None:
             logger.exception("Не удалось поставить webhook-доставку %s в очередь", delivery_id)
 
 
-class _NoRedirect(HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
-
-
-def _post_webhook(
+async def _post_webhook(
     url: str,
     secret_key: str,
     event_type: str,
     delivery_id: int,
-    payload: dict,
+    payload: dict[str, object],
     timeout: int,
-):
+) -> tuple[bool, int | None, str | None, str | None]:
     try:
         destination = HttpUrl(url)
         settings.check_webhook_url(destination)
@@ -51,36 +45,40 @@ def _post_webhook(
         return False, None, None, str(exc)
 
     body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    
     signature = hmac.new(secret_key.encode("utf-8"), body, hashlib.sha256).hexdigest()
-    request = Request(
-        str(destination),
-        data=body,
-        headers={
-            "Content-Type": "application/json",
-            "X-Signature": f"sha256={signature}",
-            "X-Event": event_type,
-            "X-Delivery-Id": str(delivery_id),
-        },
-        method="POST",
-    )
+    headers = {
+        "Content-Type": "application/json",
+        "X-Signature": f"sha256={signature}",
+        "X-Event": event_type,
+        "X-Delivery-Id": str(delivery_id),
+    }
     try:
-        with build_opener(_NoRedirect).open(request, timeout=timeout) as response:
-            success = 200 <= response.status < 300
-            return (
-                success,
-                response.status,
-                response.read(8000).decode("utf-8", errors="replace")[:2000],
-                None if success else f"HTTP {response.status}",
-            )
-    except HTTPError as exc:
+        async with (
+            asyncio.timeout(timeout),
+            httpx.AsyncClient(timeout=timeout) as client,
+            client.stream(
+                "POST",
+                str(destination),
+                content=body,
+                headers=headers,
+            ) as response,
+        ):
+            response_body = bytearray()
+            async for chunk in response.aiter_bytes():
+                response_body.extend(chunk[: 8000 - len(response_body)])
+                if len(response_body) == 8000:
+                    break
+            status = response.status_code
+        success = 200 <= status < 300
         return (
-            False,
-            exc.code,
-            exc.read(8000).decode("utf-8", errors="replace")[:2000],
-            str(exc),
+            success,
+            status,
+            response_body.decode("utf-8", errors="replace").replace("\x00", "�")[:2000],
+            None if success else f"HTTP {status}",
         )
-    except (URLError, TimeoutError, OSError, ValueError) as exc:
+    except (TimeoutError, httpx.TimeoutException):
+        return False, None, None, "Превышен таймаут webhook"
+    except httpx.RequestError as exc:
         return False, None, None, str(exc)
 
 
@@ -104,18 +102,16 @@ async def _deliver(delivery_id: int):
             if row is None:
                 return None
             delivery, subscription = row
-            if (
-                not subscription.is_active
-                or delivery.status == "success"
-                or (delivery.attempts or 0) > subscription.retry_count
-            ):
+            if not subscription.is_active or delivery.status == "success":
                 return None
-            if delivery.status == "failed":
+            if delivery.attempts > subscription.retry_count:
+                delivery.status = "failed"
+                return None
+            if delivery.attempts:
                 retry_at = delivery.updated_at + timedelta(seconds=_retry_delay(delivery.attempts))
                 if datetime.now(UTC) < retry_at:
                     return None
-            success, status, body, error = await asyncio.to_thread(
-                _post_webhook,
+            success, status, body, error = await _post_webhook(
                 subscription.url,
                 subscription.secret_key,
                 delivery.event_type,
@@ -123,13 +119,17 @@ async def _deliver(delivery_id: int):
                 delivery.payload,
                 subscription.timeout,
             )
-            delivery.attempts = (delivery.attempts or 0) + 1
-            delivery.status = "success" if success else "failed"
+            delivery.attempts += 1
+            if success:
+                delivery.status = "success"
+                delivery.delivered_at = datetime.now(UTC)
+            elif delivery.attempts > subscription.retry_count:
+                delivery.status = "failed"
+            else:
+                delivery.status = "pending"
             delivery.response_status = status
             delivery.response_body = body
             delivery.error_message = error
-            if success:
-                delivery.delivered_at = datetime.now(UTC)
             return delivery.attempts, subscription.retry_count, success
     finally:
         await dispose_engine()
@@ -162,7 +162,7 @@ async def _retryable_delivery_ids():
                     WebhookSubscription.is_active.is_(True),
                     WebhookDelivery.updated_at <= cutoff,
                     or_(
-                        and_(WebhookDelivery.status == "pending", WebhookDelivery.attempts == 0),
+                        WebhookDelivery.status == "pending",
                         and_(
                             WebhookDelivery.status == "failed",
                             WebhookDelivery.attempts <= WebhookSubscription.retry_count,

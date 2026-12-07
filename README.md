@@ -1,20 +1,8 @@
 # Production Control
 
-Backend для учёта производственных партий на FastAPI. Проект находится в разработке; требования описаны в [техническом задании](production-control.md).
+Backend на FastAPI для учёта производственных партий. [Техническое задание](production-control.md)
 
-## Текущее состояние
-
-- В API подключены проверка состояния `/api/v1/health/` и маршруты партий. Создание партий реализовано, но полный сценарий на работающей БД ещё не проверен; остальные маршруты партий не завершены.
-- В Compose определены PostgreSQL, RabbitMQ, Redis, API, Celery worker и Beat. Конфигурация Compose проверена, запуск контейнеров и доставка `batch_created` пока не проверены.
-- Начальная миграция пяти таблиц находится в `alembic/versions/`. Её применение к БД ещё не проверено.
-
-## Запуск
-
-Требуются Docker и Docker Compose. При отсутствии `.env` создаётся копия `.env.example`:
-
-```bash
-test -f .env || cp .env.example .env
-```
+## Разрешённые получатели webhook
 
 Для webhook-подписок в `.env` указываются доверенные получатели. Каждый элемент списка — полный URL. Пустой список запрещает создание подписок и отправку webhook. HTTP разрешён только в `development`.
 
@@ -22,27 +10,41 @@ test -f .env || cp .env.example .env
 WEBHOOK_ALLOWED_URLS='["https://erp.example.com/webhooks/production"]'
 ```
 
-Сервисы запускаются командой:
+## Проверка подписи webhook
 
-```bash
-docker compose up --build -d
+Получатель проверяет заголовок `X-Signature` по исходным байтам HTTP-запроса до разбора JSON. Для проверки используется `secret_key`, заданный при создании подписки.
+
+```python
+import hmac
+
+
+def verify_webhook_signature(
+    body: bytes,
+    signature: str | None,
+    secret_key: str,
+) -> bool:
+    if signature is None:
+        return False
+
+    digest = hmac.digest(secret_key.encode("utf-8"), body, "sha256").hex()
+    expected = f"sha256={digest}".encode("ascii")
+    return hmac.compare_digest(expected, signature.encode("utf-8"))
 ```
 
-После первого запуска схема БД создаётся командой:
+В FastAPI `body` получается через `await request.body()`, а `signature` — через `request.headers.get("X-Signature")`. При неверной подписи получатель возвращает `401` до обработки события.
+
+## Запуск через Docker Compose
+
+| Действие | Команда |
+| --- | --- |
+| Запустить сервисы в фоне | `docker compose up -d` |
+| Пересобрать образы и запустить сервисы | `docker compose up -d --build` |
+| Пересобрать образ и пересоздать контейнер API | `docker compose up -d --build --force-recreate api` |
+
+### Откат всех миграций
+
+Выполняй откат только в локальной БД, если данные можно удалить. Команда удалит таблицы, созданные миграциями, вместе с их данными. Контейнер `api` должен быть запущен.
 
 ```bash
-docker compose exec api alembic upgrade head
-```
-
-После запуска API доступен по адресу `http://localhost:8000`, документация маршрутов — по адресу `http://localhost:8000/docs`. Состояние контейнеров выводит `docker compose ps`.
-
-Проверка полного сценария создания партии остаётся следующим этапом разработки.
-
-
-### Docker
-
-```bash
-docker compose up -d
-docker compose up -d --build
-docker compose up -d --build --force-recreate api
+docker compose exec api alembic downgrade base
 ```

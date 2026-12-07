@@ -210,7 +210,6 @@ class BatchService:
 
 
 
-
     # async def delete_batch(self,) -> None:
     #     """
     #     Удалить книгу.

@@ -1364,6 +1364,7 @@ dependencies = [
     { name = "celery", extra = ["redis"] },
     { name = "fastapi", extra = ["standard"] },
     { name = "flower" },
+    { name = "httpx" },
     { name = "minio" },
     { name = "pydantic" },
     { name = "redis" },
@@ -1374,7 +1375,6 @@ dependencies = [
 [package.dev-dependencies]
 dev = [
     { name = "black" },
-    { name = "httpx" },
     { name = "mypy" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
@@ -1388,6 +1388,7 @@ requires-dist = [
     { name = "celery", extras = ["redis"], specifier = ">=5.3,<6" },
     { name = "fastapi", extras = ["standard"], specifier = ">=0.165.0" },
     { name = "flower", specifier = ">=2.2.0" },
+    { name = "httpx", specifier = ">=0.29.0" },
     { name = "minio", specifier = ">=7.2.20" },
     { name = "pydantic", specifier = ">=2,<3" },
     { name = "redis", specifier = ">=8.2.0" },
@@ -1398,7 +1399,6 @@ requires-dist = [
 [package.metadata.requires-dev]
 dev = [
     { name = "black", specifier = ">=26.10.1" },
-    { name = "httpx", specifier = ">=0.29.0" },
     { name = "mypy", specifier = ">=2.4.1" },
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "pytest-asyncio", specifier = ">=1.5.0" },
