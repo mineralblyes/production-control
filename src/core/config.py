@@ -1,6 +1,7 @@
 from functools import lru_cache
 from typing import Literal
 
+from pydantic import Field, HttpUrl
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -27,6 +28,17 @@ class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6379/0"
     celery_broker_url: str | None = None
     celery_result_backend: str | None = None
+    webhook_allowed_urls: list[HttpUrl] = Field(default_factory=list)
+
+    def check_webhook_url(self, url: HttpUrl) -> None:
+        if url.scheme != "https" and self.environment != "development":
+            raise ValueError("Webhook URL должен использовать HTTPS")
+        if url.username is not None or url.password is not None:
+            raise ValueError("Webhook URL не должен содержать учётные данные")
+        if len(str(url)) > 300:
+            raise ValueError("Webhook URL должен содержать не более 300 символов")
+        if url not in self.webhook_allowed_urls:
+            raise ValueError("Webhook URL отсутствует в списке разрешённых")
 
     @property
     def is_production(self) -> bool:

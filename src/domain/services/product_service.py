@@ -1,11 +1,16 @@
 from datetime import UTC, datetime
 
-from ...api.v1.schemas.product import ProductCreate, ProductCreateResponse, ProductRead, SkippedProduct
+from ...api.v1.schemas.product import (
+    ProductCreate,
+    ProductCreateResponse,
+    ProductRead,
+    SkippedProduct,
+)
 from ...core.cache import invalidate_batch_cache
 from ...core.exceptions import AppException
 from ...data.repositories.batch_repository import BatchRepository
 from ...data.repositories.product_repository import ProductRepository
-from ...data.repositories.webhook_repository import WebhookRepository
+from .webhook_service import WebhookService
 
 
 class ProductService:
@@ -13,11 +18,11 @@ class ProductService:
         self,
         batch_repository: BatchRepository,
         product_repository: ProductRepository,
-        webhook_repository: WebhookRepository,
+        webhook_service: WebhookService,
     ):
         self.batch_repository = batch_repository
         self.product_repository = product_repository
-        self.webhook_repository = webhook_repository
+        self.webhook_service = webhook_service
 
     async def create_products(self, data: ProductCreate) -> ProductCreateResponse:
 
@@ -70,12 +75,11 @@ class ProductService:
             product.is_aggregated = True
             product.aggregated_at = now
             result = ProductRead.model_validate(product, from_attributes=True)
-            event = "product_aggregated"
-            delivery_ids = await self.webhook_repository.create_deliveries(event, {
-                "event": event,
-                "data": {**result.model_dump(mode="json"), "batch_id": batch_id},
-                "timestamp": now.isoformat().replace("+00:00", "Z"),
-            })
+            delivery_ids = await self.webhook_service.record_event(
+                "product_aggregated",
+                {**result.model_dump(mode="json"), "batch_id": batch_id},
+                occurred_at=now,
+            )
 
         await invalidate_batch_cache(batch_id, include_list=False)
         return result, delivery_ids

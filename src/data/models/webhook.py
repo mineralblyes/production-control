@@ -34,7 +34,6 @@ class WebhookSubscription(Base):
     secret_key: Mapped[str] = mapped_column(
         String(),
         nullable=False,
-        index=True,
     )
     is_active: Mapped[bool] = mapped_column(
         Boolean(),

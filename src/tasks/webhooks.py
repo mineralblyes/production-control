@@ -5,16 +5,16 @@ import json
 import logging
 from datetime import UTC, datetime, timedelta
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+from pydantic import HttpUrl, ValidationError
 from sqlalchemy import and_, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 
 from ..celery_app import celery_app
+from ..core.config import settings
 from ..core.database import async_session_maker, dispose_engine
 from ..data.models.webhook import WebhookDelivery, WebhookSubscription
-
 
 logger = logging.getLogger(__name__)
 
@@ -40,14 +40,21 @@ def _post_webhook(
     payload: dict,
     timeout: int,
 ):
-    if urlsplit(url).scheme not in {"http", "https"}:
-        return False, None, None, "Webhook URL должен использовать HTTP или HTTPS"
-    body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode(
-        "utf-8"
-    )
+    try:
+        destination = HttpUrl(url)
+        settings.check_webhook_url(destination)
+
+    except ValidationError:
+        return False, None, None, "Некорректный webhook URL"
+
+    except ValueError as exc:
+        return False, None, None, str(exc)
+
+    body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    
     signature = hmac.new(secret_key.encode("utf-8"), body, hashlib.sha256).hexdigest()
     request = Request(
-        url,
+        str(destination),
         data=body,
         headers={
             "Content-Type": "application/json",
@@ -77,6 +84,10 @@ def _post_webhook(
         return False, None, None, str(exc)
 
 
+def _retry_delay(attempts: int) -> int:
+    return 60 * 2 ** (max(attempts, 1) - 1)
+
+
 async def _deliver(delivery_id: int):
     try:
         async with async_session_maker() as session, session.begin():
@@ -94,10 +105,15 @@ async def _deliver(delivery_id: int):
                 return None
             delivery, subscription = row
             if (
-                delivery.status == "success"
+                not subscription.is_active
+                or delivery.status == "success"
                 or (delivery.attempts or 0) > subscription.retry_count
             ):
                 return None
+            if delivery.status == "failed":
+                retry_at = delivery.updated_at + timedelta(seconds=_retry_delay(delivery.attempts))
+                if datetime.now(UTC) < retry_at:
+                    return None
             success, status, body, error = await asyncio.to_thread(
                 _post_webhook,
                 subscription.url,
@@ -132,7 +148,7 @@ def send_webhook_delivery(self, delivery_id: int):
         return
     attempts, retry_count, success = result
     if not success and attempts <= retry_count:
-        raise self.retry(countdown=60 * 2 ** (attempts - 1), max_retries=retry_count)
+        raise self.retry(countdown=_retry_delay(attempts), max_retries=retry_count)
 
 
 async def _retryable_delivery_ids():
@@ -143,6 +159,7 @@ async def _retryable_delivery_ids():
                 select(WebhookDelivery.id)
                 .join(WebhookSubscription, WebhookDelivery.subscription_id == WebhookSubscription.id)
                 .where(
+                    WebhookSubscription.is_active.is_(True),
                     WebhookDelivery.updated_at <= cutoff,
                     or_(
                         and_(WebhookDelivery.status == "pending", WebhookDelivery.attempts == 0),

@@ -24,6 +24,7 @@ engine = create_async_engine(
     settings.DATABASE_URL,
     pool_size=settings.database_pool_size,
     echo=settings.debug,
+    hide_parameters=True,
 )
 # --------------- Создать сессию --------------
 async_session_maker = async_sessionmaker(

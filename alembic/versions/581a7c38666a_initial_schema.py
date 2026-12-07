@@ -87,7 +87,7 @@ def upgrade() -> None:
 
     indexes = {
         "work_centers": ("id", "identifier", "name"),
-        "webhook_subscriptions": ("events", "id", "is_active", "retry_count", "secret_key", "timeout", "url"),
+        "webhook_subscriptions": ("events", "id", "is_active", "retry_count", "timeout", "url"),
         "batches": ("batch_date", "batch_number", "closed_at", "ekn_code", "id", "is_closed", "shift", "shift_end", "shift_start", "team", "work_center_id"),
         "webhook_deliveries": ("attempts", "event_type", "id", "response_status", "status", "subscription_id"),
         "products": ("aggregated_at", "batch_id", "id", "is_aggregated", "unique_code"),

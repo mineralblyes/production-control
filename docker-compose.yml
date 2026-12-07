@@ -9,6 +9,7 @@ services:
       REDIS_URL: redis://redis:6379/0
       CELERY_BROKER_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672//
       CELERY_RESULT_BACKEND: redis://redis:6379/1
+      WEBHOOK_ALLOWED_URLS: '${WEBHOOK_ALLOWED_URLS:-[]}'
     ports:
       - "127.0.0.1:8000:8000"
     depends_on: &app_dependencies

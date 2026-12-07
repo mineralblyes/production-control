@@ -1,21 +1,35 @@
 from datetime import UTC, datetime
 
-from ...api.v1.schemas.batch import BatchCreate, BatchDetail, BatchListItem, BatchListParams, BatchUpdate, ShowBatch, SkippedBatch
+from ...api.v1.schemas.batch import (
+    BatchCreate,
+    BatchDetail,
+    BatchListItem,
+    BatchListParams,
+    BatchUpdate,
+    ShowBatch,
+    SkippedBatch,
+)
 from ...api.v1.schemas.pagination import PaginatedResponse
+from ...api.v1.schemas.webhook import WebhookEvent
 from ...core.cache import cached, invalidate_batch_cache, invalidate_batch_list_cache
 from ...core.exceptions import AppException
 from ...data.repositories.batch_repository import BatchRepository
-from ...data.repositories.webhook_repository import WebhookRepository
 from ...data.repositories.work_center_repository import WorkCenterRepository
 from ...tasks.webhooks import enqueue_webhook_deliveries
+from .webhook_service import WebhookService
 
 
 class BatchService:
 
-    def __init__(self,batch_repository: BatchRepository, work_center_repository: WorkCenterRepository, webhook_repository: WebhookRepository):
+    def __init__(
+        self,
+        batch_repository: BatchRepository,
+        work_center_repository: WorkCenterRepository,
+        webhook_service: WebhookService,
+    ):
         self.batch_repository = batch_repository
         self.work_center_repository = work_center_repository
-        self.webhook_repository = webhook_repository
+        self.webhook_service = webhook_service
 
 
     async def create_batch(
@@ -66,13 +80,10 @@ class BatchService:
                         "products": [],
                     })
                     created.append(created_batch)
-                    delivery_ids.extend(await self.webhook_repository.create_deliveries(
+                    delivery_ids.extend(await self.webhook_service.record_event(
                         "batch_created",
-                        {
-                            "event": "batch_created",
-                            "data": created_batch.model_dump(mode="json"),
-                            "timestamp": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
-                        },
+                        created_batch.model_dump(mode="json"),
+                        occurred_at=datetime.now(UTC),
                     ))
 
         if created:
@@ -164,15 +175,14 @@ class BatchService:
                 {**vars(batch), "work_center": work_center, "products": products},
                 from_attributes=True,
             )
-            events: list[tuple[str, dict[str, object]]] = []
-            timestamp = now.isoformat().replace("+00:00", "Z")
+            events: list[tuple[WebhookEvent, dict[str, object]]] = []
             if closing:
                 total = len(products)
                 aggregated = sum(product.is_aggregated for product in products)
                 events.append(("batch_closed", {
                     "id": batch.id,
                     "batch_number": batch.batch_number,
-                    "closed_at": timestamp,
+                    "closed_at": now.isoformat().replace("+00:00", "Z"),
                     "statistics": {
                         "total_products": total,
                         "aggregated": aggregated,
@@ -185,11 +195,11 @@ class BatchService:
                 events.append(("batch_updated", {"id": batch.id, "changed_fields": sorted(updated_fields)}))
 
             for event, event_data in events:
-                delivery_ids.extend(await self.webhook_repository.create_deliveries(event, {
-                    "event": event,
-                    "data": event_data,
-                    "timestamp": timestamp,
-                }))
+                delivery_ids.extend(await self.webhook_service.record_event(
+                    event,
+                    event_data,
+                    occurred_at=now,
+                ))
 
         if changes:
             await invalidate_batch_cache(batch_id)

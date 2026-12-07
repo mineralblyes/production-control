@@ -16,12 +16,25 @@ from ..data.repositories.webhook_repository import WebhookRepository
 from ..data.repositories.work_center_repository import WorkCenterRepository
 from ..domain.services.batch_service import BatchService
 from ..domain.services.product_service import ProductService
+from ..domain.services.webhook_service import WebhookService
 from .database import get_db
 
 
 def get_batch_service(session: Annotated[AsyncSession, Depends(get_db)]) -> BatchService:
-    return BatchService(BatchRepository(session), WorkCenterRepository(session), WebhookRepository(session))
+    return BatchService(
+        BatchRepository(session),
+        WorkCenterRepository(session),
+        get_webhook_service(session),
+    )
 
 
 def get_product_service(session: Annotated[AsyncSession, Depends(get_db)]) -> ProductService:
-    return ProductService(BatchRepository(session), ProductRepository(session), WebhookRepository(session))
+    return ProductService(
+        BatchRepository(session),
+        ProductRepository(session),
+        get_webhook_service(session),
+    )
+
+
+def get_webhook_service(session: Annotated[AsyncSession, Depends(get_db)]) -> WebhookService:
+    return WebhookService(WebhookRepository(session))
