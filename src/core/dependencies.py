@@ -15,6 +15,7 @@ from ..data.repositories.product_repository import ProductRepository
 from ..data.repositories.webhook_repository import WebhookRepository
 from ..data.repositories.work_center_repository import WorkCenterRepository
 from ..domain.services.batch_service import BatchService
+from ..domain.services.file_task_service import FileTaskService
 from ..domain.services.product_service import ProductService
 from ..domain.services.webhook_service import WebhookService
 from .database import get_db
@@ -38,3 +39,11 @@ def get_product_service(session: Annotated[AsyncSession, Depends(get_db)]) -> Pr
 
 def get_webhook_service(session: Annotated[AsyncSession, Depends(get_db)]) -> WebhookService:
     return WebhookService(WebhookRepository(session))
+
+
+def get_file_task_service(session: Annotated[AsyncSession, Depends(get_db)]) -> FileTaskService:
+    return FileTaskService(BatchRepository(session))
+
+
+def get_batch_repository(session: Annotated[AsyncSession, Depends(get_db)]) -> BatchRepository:
+    return BatchRepository(session)

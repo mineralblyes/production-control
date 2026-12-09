@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, Query, Response
 
 from ....core.dependencies import get_webhook_service
 from ....domain.services.webhook_service import WebhookService
-from ..schemas.pagination import PaginatedResponse, PaginationParams
+from ..schemas.common import PaginatedResponse, PaginationParams
 from ..schemas.webhook import (
     WebhookCreate,
     WebhookDeliveryRead,

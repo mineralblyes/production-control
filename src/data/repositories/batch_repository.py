@@ -1,12 +1,12 @@
-from ..models.work_center import WorkCenter
-from datetime import date
+from datetime import date, datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import BigInteger, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models.batch import Batch
 from ..models.product import Product
+from ..models.work_center import WorkCenter
 from .base_repository import BaseRepository
 
 
@@ -80,7 +80,7 @@ class BatchRepository(BaseRepository[Batch]):
         work_center_identifier: str | None = None,
         shift: str | None = None,
         offset: int = 0,
-        limit: int = 20,
+        limit: int | None = 20,
         ) -> tuple[list[tuple[Batch, WorkCenter]], int]:
         
         query = select(Batch, WorkCenter).join(WorkCenter)
@@ -107,6 +107,13 @@ class BatchRepository(BaseRepository[Batch]):
         if shift is not None:
             query = query.where(Batch.shift == shift)
 
+        if limit is None:
+            result = await self.session.execute(
+                query.order_by(Batch.created_at.desc(), Batch.id.desc())
+            )
+            rows = [(batch, work_center) for batch, work_center in result]
+            return rows, len(rows)
+
         # Считаем все подходящие партии до ограничения страницы.
         count_query = select(func.count()).select_from(query.with_only_columns(Batch.id).subquery())
         total = await self.session.scalar(count_query) or 0
@@ -122,5 +129,90 @@ class BatchRepository(BaseRepository[Batch]):
 
         result = await self.session.execute(query)
         return [(batch, work_center) for batch, work_center in result], total
+
+    async def close_expired(self, now: datetime) -> list[Batch]:
+        statement = (
+            update(Batch)
+            .where(Batch.is_closed.is_(False), Batch.shift_end < now)
+            .values(is_closed=True, closed_at=now)
+            .returning(Batch)
+        )
+        return list(await self.session.scalars(statement))
+
+    async def find_statistics(self, batch_id: int) -> tuple[Batch, int, int] | None:
+        if not -2_147_483_648 <= batch_id <= 2_147_483_647:
+            return None
+
+        rows = await self.find_statistics_by_ids([batch_id])
+        return rows[0] if rows else None
+
+    async def find_statistics_by_ids(self, batch_ids: list[int]) -> list[tuple[Batch, int, int]]:
+        result = await self.session.execute(
+            select(
+                Batch,
+                func.count(Product.id),
+                func.count(Product.id).filter(Product.is_aggregated.is_(True)),
+            )
+            .outerjoin(Product, Product.batch_id == Batch.id)
+            .where(Batch.id.in_(batch_ids))
+            .group_by(Batch.id)
+        )
+        return [(batch, total, aggregated) for batch, total, aggregated in result]
+
+    async def count_products(self, batch_ids: list[int]) -> dict[int, tuple[int, int]]:
+        rows = await self.session.execute(
+            select(
+                Product.batch_id,
+                func.count(),
+                func.count().filter(Product.is_aggregated.is_(True)),
+            )
+            .where(Product.batch_id.in_(batch_ids))
+            .group_by(Product.batch_id)
+        )
+        return {batch_id: (total, aggregated) for batch_id, total, aggregated in rows}
+
+    async def dashboard_groups(self):
+        products = (
+            select(
+                Product.batch_id,
+                func.count().label("total"),
+                func.count().filter(Product.is_aggregated.is_(True)).label("aggregated"),
+            )
+            .group_by(Product.batch_id)
+            .subquery()
+        )
+        return (await self.session.execute(
+            select(
+                Batch.shift,
+                WorkCenter.id,
+                WorkCenter.identifier,
+                WorkCenter.name,
+                func.count(),
+                func.count().filter(Batch.is_closed.is_(True)),
+                func.coalesce(func.sum(products.c.total), 0).cast(BigInteger),
+                func.coalesce(func.sum(products.c.aggregated), 0).cast(BigInteger),
+            )
+            .select_from(Batch)
+            .join(WorkCenter, WorkCenter.id == Batch.work_center_id)
+            .outerjoin(products, products.c.batch_id == Batch.id)
+            .group_by(Batch.shift, WorkCenter.id, WorkCenter.identifier, WorkCenter.name)
+        )).all()
+
+    async def dashboard_today(
+        self,
+        start: datetime,
+        end: datetime,
+    ) -> dict[str, int]:
+        counts = {}
+        for name, column in (
+            ("batches_created", Batch.created_at),
+            ("batches_closed", Batch.closed_at),
+            ("products_added", Product.created_at),
+            ("products_aggregated", Product.aggregated_at),
+        ):
+            counts[name] = await self.session.scalar(
+                select(func.count()).where(column >= start, column < end)
+            ) or 0
+        return counts
 
     
