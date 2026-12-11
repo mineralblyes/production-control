@@ -6,11 +6,13 @@ import logging
 from datetime import UTC, datetime, timedelta
 
 import httpx
+from kombu.exceptions import OperationalError
 from pydantic import HttpUrl, ValidationError
+from redis.exceptions import RedisError
 from sqlalchemy import and_, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 
-from ..celery_app import celery_app
+from ..celery_app import celery_app, report_task_progress
 from ..core.config import settings
 from ..core.database import async_session_maker, dispose_engine
 from ..data.models.webhook import WebhookDelivery, WebhookSubscription
@@ -104,7 +106,8 @@ async def _deliver(delivery_id: int):
             delivery, subscription = row
             if not subscription.is_active or delivery.status == "success":
                 return None
-            if delivery.attempts > subscription.retry_count:
+            max_attempts = max(1, subscription.retry_count)
+            if delivery.attempts >= max_attempts:
                 delivery.status = "failed"
                 return None
             if delivery.attempts:
@@ -123,14 +126,14 @@ async def _deliver(delivery_id: int):
             if success:
                 delivery.status = "success"
                 delivery.delivered_at = datetime.now(UTC)
-            elif delivery.attempts > subscription.retry_count:
+            elif delivery.attempts >= max_attempts:
                 delivery.status = "failed"
             else:
                 delivery.status = "pending"
             delivery.response_status = status
             delivery.response_body = body
             delivery.error_message = error
-            return delivery.attempts, subscription.retry_count, success
+            return delivery.attempts, max_attempts, success
     finally:
         await dispose_engine()
 
@@ -138,17 +141,19 @@ async def _deliver(delivery_id: int):
 @celery_app.task(
     bind=True,
     name="send_webhook_delivery",
-    autoretry_for=(OSError, SQLAlchemyError),
+    autoretry_for=(OSError, SQLAlchemyError, RedisError),
     retry_backoff=True,
+    retry_jitter=False,
     retry_kwargs={"max_retries": 3},
 )
 def send_webhook_delivery(self, delivery_id: int):
+    report_task_progress(self, 0, 1)
     result = asyncio.run(_deliver(delivery_id))
     if result is None:
         return
-    attempts, retry_count, success = result
-    if not success and attempts <= retry_count:
-        raise self.retry(countdown=_retry_delay(attempts), max_retries=retry_count)
+    attempts, max_attempts, success = result
+    if not success and attempts < max_attempts:
+        raise self.retry(countdown=_retry_delay(attempts), max_retries=max_attempts - 1)
 
 
 async def _retryable_delivery_ids():
@@ -160,12 +165,15 @@ async def _retryable_delivery_ids():
                 .join(WebhookSubscription, WebhookDelivery.subscription_id == WebhookSubscription.id)
                 .where(
                     WebhookSubscription.is_active.is_(True),
-                    WebhookDelivery.updated_at <= cutoff,
                     or_(
-                        WebhookDelivery.status == "pending",
+                        WebhookDelivery.attempts == 0,
+                        WebhookDelivery.attempts < WebhookSubscription.retry_count,
+                    ),
+                    or_(
+                        WebhookDelivery.status == "failed",
                         and_(
-                            WebhookDelivery.status == "failed",
-                            WebhookDelivery.attempts <= WebhookSubscription.retry_count,
+                            WebhookDelivery.status == "pending",
+                            WebhookDelivery.updated_at <= cutoff,
                         ),
                     ),
                 )
@@ -176,11 +184,17 @@ async def _retryable_delivery_ids():
 
 
 @celery_app.task(
+    bind=True,
     name="retry_failed_webhooks",
-    autoretry_for=(OSError, SQLAlchemyError),
+    autoretry_for=(OSError, SQLAlchemyError, RedisError, OperationalError),
     retry_backoff=True,
+    retry_jitter=False,
     retry_kwargs={"max_retries": 3},
 )
-def retry_failed_webhooks():
-    for delivery_id in asyncio.run(_retryable_delivery_ids()):
+def retry_failed_webhooks(self):
+    report_task_progress(self, 0, 0)
+    delivery_ids = asyncio.run(_retryable_delivery_ids())
+
+    for current, delivery_id in enumerate(delivery_ids, 1):
         send_webhook_delivery.delay(delivery_id)
+        report_task_progress(self, current, len(delivery_ids))

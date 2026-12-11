@@ -1,10 +1,10 @@
 from datetime import UTC, date, datetime
-from typing import Literal
+from typing import Annotated, Literal
 from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 
-from .pagination import PaginationParams
+from .common import PaginationParams
 from .product import ProductRead
 from .work_center import WorkCenterRead
 
@@ -133,20 +133,109 @@ class BatchListItem(BatchBase):
     work_center: WorkCenterRead
 
 
-class BatchListParams(PaginationParams):
+class BatchProductionStats(BaseModel):
+    total: int
+    aggregated: int
+    remaining: int
+    aggregation_rate: float
+
+
+class BatchTimeline(BaseModel):
+    shift_duration_hours: float
+    elapsed_hours: float
+    units_per_hour: float
+    estimated_completion_at: datetime | None
+
+
+class BatchTeamPerformance(BaseModel):
+    team: str
+    average_units_per_hour: float
+    efficiency: float
+
+
+class BatchStatistics(BaseModel):
+    production_stats: BatchProductionStats
+    timeline: BatchTimeline
+    team_performance: BatchTeamPerformance
+
+
+class BatchComparisonRequest(BaseModel):
+    batch_ids: list[Annotated[int, Field(strict=True, ge=-2_147_483_648, le=2_147_483_647)]] = Field(
+        min_length=2,
+        max_length=10,
+    )
+
+    @field_validator("batch_ids")
+    @classmethod
+    def validate_batch_ids(cls, batch_ids: list[int]) -> list[int]:
+        if len(set(batch_ids)) != len(batch_ids):
+            raise ValueError("Идентификаторы партий должны быть уникальными")
+        return batch_ids
+
+
+class BatchComparisonItem(BaseModel):
+    batch_id: int
+    total: int
+    aggregated: int
+    aggregation_rate: float
+    duration_hours: float
+    units_per_hour: float
+
+
+class BatchComparisonAverages(BaseModel):
+    total: float
+    aggregated: float
+    aggregation_rate: float
+    duration_hours: float
+    units_per_hour: float
+
+
+class BatchComparisonResponse(BaseModel):
+    items: list[BatchComparisonItem]
+    averages: BatchComparisonAverages
+
+
+class BatchDateFilters(BaseModel):
     is_closed: bool | None = None
-    batch_number: int | None = Field(None, ge=-2_147_483_648, le=2_147_483_647)
-    batch_date: date | None = None
     date_from: date | None = None
     date_to: date | None = None
-    work_center_identifier: str | None = Field(None, min_length=1, max_length=100)
-    shift: str | None = Field(None, min_length=1, max_length=100)
 
     @model_validator(mode="after")
     def check_date_range(self):
         if self.date_from is not None and self.date_to is not None and self.date_from > self.date_to:
             raise ValueError("date_from должен быть не позже date_to")
         return self
+
+
+class BatchListParams(PaginationParams, BatchDateFilters):
+    batch_number: int | None = Field(None, ge=-2_147_483_648, le=2_147_483_647)
+    batch_date: date | None = None
+    work_center_identifier: str | None = Field(None, min_length=1, max_length=100)
+    shift: str | None = Field(None, min_length=1, max_length=100)
+
+
+class BatchExportRequest(BaseModel):
+    format: Literal["excel", "csv"]
+    filters: BatchDateFilters = Field(default_factory=BatchDateFilters)
+
+
+class BatchReportRequest(BaseModel):
+    format: Literal["excel", "pdf"]
+    email: EmailStr | None = None
+
+    model_config = {"extra": "forbid"}
+
+
+class BatchImportError(BaseModel):
+    row: int
+    error: str
+
+
+class BatchImportResult(BaseModel):
+    total: int
+    created: int = 0
+    skipped: int = 0
+    errors: list[BatchImportError] = Field(default_factory=list)
 
 
 class BatchUpdate(BaseModel):

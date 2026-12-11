@@ -1,0 +1,26 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+        with:
+          version: latest-known
+          require-checksums: true
+      - run: uv python install 3.14
+      - name: Run pytest with 70% minimum coverage
+        run: >-
+          uv run --locked pytest tests
+          -o asyncio_default_fixture_loop_scope=function
+          --cov=src --cov-fail-under=70 -q

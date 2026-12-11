@@ -1,10 +1,10 @@
 # Production Control
 
-Backend на FastAPI для учёта производственных партий. [Техническое задание](production-control.md)
+FastAPI Backend для учёта производственных партий.
 
 ## Запуск через Docker Compose
 
-Перед первым запуском нужно создать `.env` из [`.env.example`](.env.example), если файла ещё нет, и проверить настройки подключения и порты. Команды выполняются из корня проекта.
+Перед первым запуском нужно создать `.env` из [`.env.example`](.env.example), если файла ещё нет, и проверить настройки подключения и порты.
 
 | Действие | Команда |
 | --- | --- |
@@ -17,20 +17,19 @@ Backend на FastAPI для учёта производственных парт
 
 Перед запуском Uvicorn контейнер API выполняет `alembic upgrade head` и создаёт бакеты MinIO через [`scripts/init_minio.py`](scripts/init_minio.py).
 
-### Быстрая локальная проверка API
+### Быстрая проверка API через Makefile
 
-На Windows с Python 3.14, `uv` и `make` из корня проекта:
+`make` из корня проекта:
 
 ```bash
-uv sync --locked
 make api
 ```
 
-[`Makefile`](Makefile) запускает Uvicorn из `.venv` с автоперезагрузкой на порту `8000`. Для сценариев с данными и фоновыми задачами используются сервисы по адресам из `.env`. Для `make api` порт `8000` должен быть свободен.
+[`Makefile`](Makefile) запускает Uvicorn из `.venv` с автоперезагрузкой на порту `8000`. Для сценариев с данными и фоновыми задачами используются сервисы по адресам из `.env`.
 
 ## Веб-панели
 
-На [главной странице API](http://127.0.0.1:8000/) есть ссылки на Swagger UI и панели сервисов. Ниже адреса для стандартных портов из `.env`.
+На [главной странице API](http://127.0.0.1:8000/) есть ссылки на Swagger UI и панели сервисов, порты из `.env`.
 
 | Панель | Адрес | Переменная порта |
 | --- | --- | --- |
@@ -44,12 +43,9 @@ make api
 
 ## Примеры запросов
 
-Примеры для Bash. В последующих запросах используются идентификаторы из ответов API. Для повторного создания записей нужны новые номера партий или коды продукции.
+Базовый адрес — `http://127.0.0.1:8000`. Тела запросов в JSON передаются с заголовком `Content-Type: application/json`. В последующих запросах используются идентификаторы из ответов API. Для повторного создания записей нужны новые номера партий или коды продукции.
 
-```bash
-API=http://127.0.0.1:8000/api/v1
-curl -sS "$API/health/"
-```
+`GET /api/v1/health/` — проверка состояния.
 
 ### Партии и продукция
 
@@ -62,8 +58,9 @@ flowchart LR
 
 При создании партии API принимает массив со сменными заданиями и возвращает `201` с массивами `created` и `skipped`. Время без часового пояса интерпретируется как московское.
 
-```bash
-curl -sS "$API/batches" -H 'Content-Type: application/json' -d @- <<'JSON'
+`POST /api/v1/batches` — создание партий:
+
+```json
 [
   {
     "СтатусЗакрытия": false,
@@ -80,28 +77,40 @@ curl -sS "$API/batches" -H 'Content-Type: application/json' -d @- <<'JSON'
     "ДатаВремяОкончанияСмены": "2024-01-30T20:00:00"
   }
 ]
-JSON
 ```
 
-`BATCH_ID` — значение `id` из массива `created`. Для агрегации партия должна быть открыта. При запущенном Celery Beat для проверки нужна смена с окончанием в будущем, иначе автозакрытие может закрыть партию.
 
-```bash
-BATCH_ID=1
-
-curl -sS "$API/batches?work_center_identifier=RC-001&offset=0&limit=20"
-curl -sS "$API/batches/$BATCH_ID"
-
-curl -sS -X PATCH "$API/batches/$BATCH_ID" \
-  -H 'Content-Type: application/json' -d '{"shift":"2 смена"}'
-
-curl -sS "$API/products" -H 'Content-Type: application/json' \
-  -d "{\"batch_id\":$BATCH_ID,\"unique_codes\":[\"CODE001\",\"CODE002\"]}"
-
-curl -sS "$API/batches/$BATCH_ID/aggregate" \
-  -H 'Content-Type: application/json' -d '{"unique_code":"CODE001"}'
-```
+`GET /api/v1/batches?work_center_identifier=RC-001&offset=0&limit=20` — список партий.
 
 Списки с пагинацией возвращают `items`, `total`, `offset` и `limit`. Ошибки содержат `detail` и `code`, например `batch_not_found` (404) или `already_aggregated` (409).
+
+`GET /api/v1/batches/4328` — партия по ID.
+
+`PATCH /api/v1/batches/4328` — изменение смены:
+
+```json
+{
+  "shift": "2 смена"
+}
+```
+
+`POST /api/v1/products` — добавление продукции:
+
+```json
+{
+  "batch_id": 4328,
+  "unique_codes": ["CODE001", "CODE002"]
+}
+```
+
+`POST /api/v1/batches/4328/aggregate` — агрегация одной единицы:
+
+```json
+{
+  "unique_code": "CODE001"
+}
+```
+
 
 ### Фоновые задачи и скачивание файлов
 
@@ -127,32 +136,38 @@ sequenceDiagram
 
 Массовая агрегация, отчёт, импорт и экспорт возвращают `202` с `task_id` и `status: "PENDING"`.
 
-```bash
-# Массовая агрегация принимает от 101 кода, добавленного в открытую партию.
-codes=$(printf '"BULK-%03d",' {1..100}; printf '"BULK-101"')
-curl -sS "$API/products" -H 'Content-Type: application/json' \
-  -d "{\"batch_id\":$BATCH_ID,\"unique_codes\":[$codes]}"
-curl -sS "$API/batches/$BATCH_ID/aggregate-async" \
-  -H 'Content-Type: application/json' -d "{\"unique_codes\":[$codes]}"
+`POST /api/v1/batches/4328/aggregate-async` — массовая агрегация. В теле запроса передаётся список минимум из 101 уникального кода продукции. Продукция с этими кодами должна быть заранее добавлена в партию `4328` запросом `POST /api/v1/products`. Партия должна иметь статус `is_closed: false` — агрегация в закрытой партии запрещена. Пример тела запроса:
 
-# Отчёт по партии. Также доступен format: "excel".
-curl -sS "$API/batches/$BATCH_ID/reports" \
-  -H 'Content-Type: application/json' -d '{"format":"pdf"}'
-
-# Импорт CSV или XLSX по указанному пути.
-curl -sS "$API/batches/import" -F 'file=@batches.csv'
-
-# Экспорт. Также доступен format: "excel".
-curl -sS "$API/batches/export" -H 'Content-Type: application/json' \
-  -d '{"format":"csv","filters":{"is_closed":false,"date_from":"2024-01-01","date_to":"2024-01-31"}}'
+```json
+{
+  "unique_codes": ["CODE001", "CODE002", "CODE003"]
+}
 ```
 
-`TASK_ID` — идентификатор из ответа на постановку задачи.
+`POST /api/v1/batches/4328/reports` — отчёт по партии. Также доступен `format: "excel"`:
 
-```bash
-TASK_ID='<task_id>'
-curl -sS "$API/tasks/$TASK_ID"
+```json
+{
+  "format": "pdf"
+}
 ```
+
+`POST /api/v1/batches/import` — импорт. Тело передаётся как `multipart/form-data`: поле `file` содержит файл `batches.csv` или XLSX.
+
+`POST /api/v1/batches/export` — экспорт. Также доступен `format: "excel"`:
+
+```json
+{
+  "format": "csv",
+  "filters": {
+    "is_closed": false,
+    "date_from": "2024-01-01",
+    "date_to": "2024-01-31"
+  }
+}
+```
+
+`GET /api/v1/tasks/{task_id}` — статус задачи, где `task_id` — идентификатор из ответа на постановку задачи.
 
 | Статус | Содержимое `result` |
 | --- | --- |
@@ -166,17 +181,35 @@ curl -sS "$API/tasks/$TASK_ID"
 - **Импорт** принимает XLSX или CSV до 10 МБ. Заголовки колонок совпадают с русскими ключами запроса создания партий. Итог содержит счётчики и ошибки с номерами строк.
 - **Экспорт** возвращает число партий в `total` и ссылку на CSV или XLSX.
 
-Файл отчёта или экспорта скачивается по `result.url`. Ссылка действует 7 дней, время окончания указано в `result.expires_at`.
+После успешного экспорта `GET /api/v1/tasks/{task_id}` возвращает, например, такой JSON:
+
+```json
+{
+  "task_id": "5014d08f-86a8-4dcb-88c8-3b4e697cad08",
+  "status": "SUCCESS",
+  "result": {
+    "url": "http://localhost:9000/exports/batches-5014d08f-86a8-4dcb-88c8-3b4e697cad08.csv?…",
+    "expires_in": 604800,
+    "expires_at": "2026-12-16T09:30:00Z",
+    "total": 12
+  }
+}
+```
+
+В объекте `result` поле `url` содержит ссылку на скачивание, а `expires_at` — дату и время в UTC, до которых она действует. Ссылка выдаётся на 7 дней. Для отчёта эти поля возвращаются в том же месте.
 
 ### Аналитика
 
-```bash
-curl -sS "$API/analytics/dashboard"
-curl -sS "$API/batches/$BATCH_ID/statistics"
+`GET /api/v1/analytics/dashboard` — дашборд.
 
-# Для сравнения нужно от 2 до 10 существующих ID партий.
-curl -sS "$API/analytics/compare-batches" \
-  -H 'Content-Type: application/json' -d '{"batch_ids":[1,2]}'
+`GET /api/v1/batches/4328/statistics` — статистика партии.
+
+`POST /api/v1/analytics/compare-batches` — сравнение партий. Для сравнения нужно от 2 до 10 существующих ID партий:
+
+```json
+{
+  "batch_ids": [4328, 4329]
+}
 ```
 
 Дашборд показывает сводку, показатели за сегодня, разбивку по сменам и топ рабочих центров. Статистика партии показывает выполнение, темп и прогноз окончания. Сравнение возвращает метрики каждой партии и средние значения.
@@ -191,24 +224,33 @@ WEBHOOK_ALLOWED_URLS='["https://erp.example.com/webhooks/production"]'
 
 В ответе `201` вернётся ID подписки. Для проверки подписи получателю нужен тот же `secret_key`, который указан при создании подписки.
 
-```bash
-curl -sS "$API/webhooks" -H 'Content-Type: application/json' -d '{
+`POST /api/v1/webhooks` — создание подписки:
+
+```json
+{
   "url": "https://erp.example.com/webhooks/production",
   "events": ["batch_closed", "report_generated"],
   "secret_key": "replace-with-your-secret",
   "retry_count": 3,
   "timeout": 10
-}'
-
-WEBHOOK_ID=1
-curl -sS "$API/webhooks"
-curl -sS "$API/webhooks/$WEBHOOK_ID/deliveries?offset=0&limit=20"
-
-curl -sS -X PATCH "$API/webhooks/$WEBHOOK_ID" \
-  -H 'Content-Type: application/json' -d '{"is_active":false}'
-
-curl -sS -X DELETE "$API/webhooks/$WEBHOOK_ID"
+}
 ```
+
+В примерах используется подписка с `id: 1` из ответа на создание.
+
+`GET /api/v1/webhooks` — список подписок.
+
+`GET /api/v1/webhooks/1/deliveries?offset=0&limit=20` — история доставок.
+
+`PATCH /api/v1/webhooks/1` — отключение подписки:
+
+```json
+{
+  "is_active": false
+}
+```
+
+`DELETE /api/v1/webhooks/1` — удаление подписки.
 
 Доступные события: `batch_created`, `batch_updated`, `batch_closed`, `product_aggregated`, `report_generated`, `import_completed`. Для проверки истории доставок можно запросить отчёт или закрыть партию, пока подписка активна.
 
@@ -285,4 +327,4 @@ MinIO хранит отчёты, импортируемые и экспорти�
 
 ## Проверки проекта
 
-Для сервисов предусмотрены unit-тесты в `tests/unit/`, для API — integration-тесты в `tests/integration/`. Требование ТЗ к покрытию — от 70%. Дополнительные требования к наблюдаемости, доступу к API и AI-практике приведены в [ТЗ](production-control.md).
+Для сервисов предусмотрены unit-тесты в `tests/unit/`, для API — integration-тесты в `tests/integration/`. Покрытие — от 70%.

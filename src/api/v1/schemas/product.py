@@ -26,6 +26,23 @@ class ProductAggregate(BaseModel):
     unique_code: ProductCode
 
 
+class ProductAggregateAsync(BaseModel):
+    unique_codes: list[ProductCode] = Field(min_length=101)
+
+
+class AggregationError(BaseModel):
+    code: str
+    reason: Literal["product_not_found", "wrong_batch", "already_aggregated"]
+
+
+class AggregationResult(BaseModel):
+    success: bool = True
+    total: int
+    aggregated: int
+    failed: int
+    errors: list[AggregationError]
+
+
 class SkippedProduct(BaseModel):
     code: str
     reason: Literal["already_exists"] = "already_exists"
