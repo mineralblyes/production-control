@@ -21,6 +21,7 @@ from ..domain.services.webhook_service import WebhookService
 from .database import get_db
 
 
+
 def get_batch_service(session: Annotated[AsyncSession, Depends(get_db)]) -> BatchService:
     return BatchService(
         BatchRepository(session),

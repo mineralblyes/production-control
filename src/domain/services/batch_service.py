@@ -75,9 +75,11 @@ class BatchService:
     async def create_batch(self, batches: list[BatchCreate]):
         async with self.batch_repository.session.begin():
             result, delivery_ids = await self._create_batches(batches)
+
         if result["created"]:
             await invalidate_batch_list_cache()
         await enqueue_webhook_deliveries(delivery_ids)
+        
         return result
 
 
@@ -203,6 +205,8 @@ class BatchService:
             await invalidate_batch_list_cache()
         return result.model_dump(mode="json"), delivery_ids
 
+
+
     @cached(
         ttl=60,
         key_prefix="batches_list",
@@ -232,6 +236,9 @@ class BatchService:
             for batch, center in rows
         ]
         return PaginatedResponse[BatchListItem](items=items, total=total, offset=filters.offset, limit=filters.limit)
+
+
+
 
     @cached(ttl=600, key_prefix="batch_detail", response_model=BatchDetail)
     async def get_batch(self, batch_id: int) -> BatchDetail:
@@ -379,20 +386,7 @@ class BatchService:
             await invalidate_batches_cache(batch_ids)
         return total, delivery_ids
 
+
+
     # async def delete_batch(self,) -> None:
-    #     """
-    #     Удалить книгу.
-
-    #     Raises:
-    #         BookNotFoundException: Если партия не найдена
-    #     """
-
-    # async def search_batches() -> tuple[list[ShowBatch], int]:
-    #     """
-    #     Поиск книг с фильтрацией и пагинацией.
-
-    #     Returns:
-    #         tuple: (список книг, общее количество)
-    #     """
-
-    #     return
+    #     pass

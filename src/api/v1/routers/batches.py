@@ -26,10 +26,12 @@ from ..schemas.common import PaginatedResponse
 from ..schemas.product import ProductAggregate, ProductAggregateAsync, ProductRead
 from ..schemas.task import TaskAcceptedResponse
 
+
+
 router = APIRouter(prefix="/batches", tags=["batches"])
-
-
-
+BatchServiceDep = Annotated[BatchService, Depends(get_batch_service)]
+FileTaskServiceDep = Annotated[FileTaskService, Depends(get_file_task_service)]
+ProductServiceDep = Annotated[ProductService, Depends(get_product_service)]
 
 
 
@@ -42,11 +44,9 @@ router = APIRouter(prefix="/batches", tags=["batches"])
 )
 async def create_batch(
     batches: list[BatchCreate],
-    service: Annotated[BatchService, Depends(get_batch_service)],
+    service: BatchServiceDep,
     ):
     return await service.create_batch(batches)
-
-
 
 
 
@@ -59,11 +59,9 @@ async def create_batch(
 )
 async def get_batches(
     filters: Annotated[BatchListParams, Query()],
-    service: Annotated[BatchService, Depends(get_batch_service)],
+    service: BatchServiceDep,
 ) -> PaginatedResponse[BatchListItem]:
     return await service.get_batches(filters)
-
-
 
 
 
@@ -71,26 +69,32 @@ async def get_batches(
 @router.post("/import", response_model=TaskAcceptedResponse, status_code=202)
 async def import_batches(
     file: UploadFile,
-    service: Annotated[FileTaskService, Depends(get_file_task_service)],
+    service: FileTaskServiceDep,
 ) -> TaskAcceptedResponse:
     return await service.submit_import(file)
+
+
 
 
 @router.post("/{batch_id}/reports", response_model=TaskAcceptedResponse, status_code=202)
 async def create_batch_report(
     batch_id: int,
     data: BatchReportRequest,
-    service: Annotated[FileTaskService, Depends(get_file_task_service)],
+    service: FileTaskServiceDep,
 ) -> TaskAcceptedResponse:
     return await service.submit_report(batch_id, data)
+
+
 
 
 @router.post("/export", response_model=TaskAcceptedResponse, status_code=202)
 async def export_batches(
     data: BatchExportRequest,
-    service: Annotated[FileTaskService, Depends(get_file_task_service)],
+    service: FileTaskServiceDep,
 ) -> TaskAcceptedResponse:
     return await service.submit_export(data)
+
+
 
 
 @router.get(
@@ -101,18 +105,19 @@ async def export_batches(
 )
 async def get_batch(
     batch_id: int,
-    service: Annotated[BatchService, Depends(get_batch_service)],
+    service: BatchServiceDep,
 ) -> BatchDetail:
     return await service.get_batch(batch_id)
+
+
 
 
 @router.get("/{batch_id}/statistics", response_model=BatchStatistics)
 async def get_batch_statistics(
     batch_id: int,
-    service: Annotated[BatchService, Depends(get_batch_service)],
+    service: BatchServiceDep,
 ) -> BatchStatistics:
     return await service.get_batch_statistics(batch_id)
-
 
 
 
@@ -126,11 +131,9 @@ async def get_batch_statistics(
 async def update_batch(
     batch_id: int,
     data: BatchUpdate,
-    service: Annotated[BatchService, Depends(get_batch_service)],
+    service: BatchServiceDep,
 ) -> BatchDetail:
     return await service.update_batch(batch_id, data)
-
-
 
 
 
@@ -140,7 +143,7 @@ async def aggregate_product(
     batch_id: int,
     data: ProductAggregate,
     background_tasks: BackgroundTasks,
-    service: Annotated[ProductService, Depends(get_product_service)],
+    service: ProductServiceDep,
 ) -> ProductRead:
     product, delivery_ids = await service.aggregate_product(batch_id, data.unique_code)
     if delivery_ids:
@@ -148,10 +151,12 @@ async def aggregate_product(
     return product
 
 
+
+
 @router.post("/{batch_id}/aggregate-async", response_model=TaskAcceptedResponse, status_code=202)
 async def aggregate_products_async(
     batch_id: int,
     data: ProductAggregateAsync,
-    service: Annotated[ProductService, Depends(get_product_service)],
+    service: ProductServiceDep,
 ) -> TaskAcceptedResponse:
     return await service.submit_aggregation(batch_id, data.unique_codes)
