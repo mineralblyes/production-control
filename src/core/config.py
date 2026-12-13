@@ -30,13 +30,30 @@ class Settings(BaseSettings):
     celery_result_backend: str | None = None
     webhook_allowed_urls: list[HttpUrl] = Field(default_factory=list)
 
+    minio_endpoint: str = "localhost:9000"
+    minio_public_endpoint: str = "localhost:9000"
+    minio_access_key: str = "minioadmin"
+    minio_secret_key: str = "minioadmin"
+    minio_secure: bool = False
+    minio_public_secure: bool = False
+    minio_bucket_reports: str = "reports"
+    minio_bucket_exports: str = "exports"
+    minio_bucket_imports: str = "imports"
+
+    @property
+    def minio_buckets(self) -> tuple[str, str, str]:
+        return self.minio_bucket_reports, self.minio_bucket_exports, self.minio_bucket_imports
+
     def check_webhook_url(self, url: HttpUrl) -> None:
         if url.scheme != "https" and self.environment != "development":
             raise ValueError("Webhook URL должен использовать HTTPS")
+
         if url.username is not None or url.password is not None:
             raise ValueError("Webhook URL не должен содержать учётные данные")
+
         if len(str(url)) > 300:
             raise ValueError("Webhook URL должен содержать не более 300 символов")
+
         if url not in self.webhook_allowed_urls:
             raise ValueError("Webhook URL отсутствует в списке разрешённых")
 

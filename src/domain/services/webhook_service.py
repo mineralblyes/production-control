@@ -1,6 +1,6 @@
 from datetime import UTC, datetime
 
-from ...api.v1.schemas.pagination import PaginatedResponse, PaginationParams
+from ...api.v1.schemas.common import PaginatedResponse, PaginationParams
 from ...api.v1.schemas.webhook import (
     WebhookCreate,
     WebhookDeliveryRead,

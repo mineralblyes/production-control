@@ -75,6 +75,8 @@
     a:hover { background: #9bcaff; }
     a:focus-visible, button:focus-visible { outline: 3px solid #eab308; outline-offset: 3px; }
     .url { overflow-wrap: anywhere; }
+    nav { margin-top: 20px; }
+    nav a { margin: 8px 8px 0 0; }
   </style>
 </head>
 <body>
@@ -87,9 +89,20 @@
     <small>Версия $app_version</small><br>
     <a id="docs-link" href="$docs_path">Открыть Swagger UI</a><br>
     <small id="docs-url" class="url"></small>
+    <nav aria-label="Панели сервисов">
+      <a href="http://127.0.0.1:5555" data-port="5555">Flower</a>
+      <a href="http://127.0.0.1:15672" data-port="15672">RabbitMQ</a>
+      <a href="http://127.0.0.1:8001" data-port="8001">Redis</a>
+      <a href="http://127.0.0.1:9001" data-port="9001">MinIO</a>
+    </nav>
   </main>
   <script>
     document.getElementById("docs-url").textContent = document.getElementById("docs-link").href;
+    if (location.hostname) {
+      document.querySelectorAll("nav a[data-port]").forEach((link) => {
+        link.href = "http://" + location.hostname + ":" + link.dataset.port;
+      });
+    }
     const button = document.getElementById("theme-toggle");
     button.addEventListener("click", () => {
       const light = document.documentElement.dataset.theme === "dark";
