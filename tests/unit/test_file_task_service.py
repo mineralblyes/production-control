@@ -226,7 +226,7 @@ async def test_submit_report_enqueues_only_an_existing_batch(
         result = await service.submit_report(1, request)
 
         assert result.model_dump() == {"task_id": "report-123", "status": "PENDING"}
-        delay.assert_called_once_with(1, "pdf", None)
+        delay.assert_called_once_with(1, "pdf")
     else:
         with pytest.raises(AppException) as error:
             await service.submit_report(1, request)

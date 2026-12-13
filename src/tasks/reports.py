@@ -18,7 +18,6 @@ async def _generate(
     task,
     batch_id: int,
     format: str,
-    email: str | None,
 ) -> dict:
     def report_progress(progress: int) -> None:
         report_task_progress(task, progress, 100)
@@ -29,7 +28,7 @@ async def _generate(
                 BatchRepository(session), get_webhook_service(session), MinioService()
             )
             result, delivery_ids = await service.generate(
-                batch_id, format, email, task.request.id, report_progress
+                batch_id, format, task.request.id, report_progress
             )
         await enqueue_webhook_deliveries(delivery_ids)
         return result
@@ -50,10 +49,9 @@ def generate_batch_report(
     self,
     batch_id: int,
     format: str,
-    email: str | None = None,
 ) -> dict:
     try:
-        return asyncio.run(_generate(self, batch_id, format, email))
+        return asyncio.run(_generate(self, batch_id, format))
     except S3Error as exc:
         if exc.code not in {
             "InternalError",

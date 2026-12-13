@@ -143,13 +143,11 @@ async def test_queue_batch_report(
     queue = Mock(return_value=SimpleNamespace(id="report-task"))
     monkeypatch.setattr(generate_batch_report, "delay", queue)
 
-    response = await client.post(
-        f"{BATCHES}/7/reports", json={"format": "pdf", "email": "reports@example.org"}
-    )
+    response = await client.post(f"{BATCHES}/7/reports", json={"format": "pdf"})
 
     assert response.status_code == 202
     assert response.json() == {"task_id": "report-task", "status": "PENDING"}
-    queue.assert_called_once_with(7, "pdf", "reports@example.org")
+    queue.assert_called_once_with(7, "pdf")
 
 
 async def test_queue_csv_export_with_filters(

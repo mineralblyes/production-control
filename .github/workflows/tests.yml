@@ -24,3 +24,30 @@ jobs:
           uv run --locked pytest tests
           -o asyncio_default_fixture_loop_scope=function
           --cov=src --cov-fail-under=70 -q
+
+  compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      REVIEW_API_URL: http://127.0.0.1:8000/api/v1/
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+        with:
+          version: latest-known
+          require-checksums: true
+      - run: uv python install 3.14
+      - name: Start Compose and verify migrations
+        run: |
+          cp .env.example .env
+          gateway=$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')
+          webhook_url="http://${gateway}:18765/review-webhook"
+          echo "REVIEW_WEBHOOK_URL=${webhook_url}" >> "$GITHUB_ENV"
+          export WEBHOOK_ALLOWED_URLS="[\"${webhook_url}\"]"
+          docker compose up -d --build --wait --wait-timeout 120 api celery_worker
+          docker compose exec -T api alembic current --check-heads
+      - name: Test real services
+        run: uv run --locked pytest -q tests/integration/test_live_stack.py
+      - name: Show Compose logs
+        if: failure()
+        run: docker compose logs --no-color

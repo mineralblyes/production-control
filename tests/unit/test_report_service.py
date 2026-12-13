@@ -20,6 +20,7 @@ def repository():
         batch_number=2345,
         batch_date=date(2024, 1, 1),
         is_closed=True,
+        closed_at=datetime(2024, 1, 1, 10, tzinfo=UTC),
         shift="1",
         team="A",
         nomenclature="Boxes",
@@ -45,15 +46,14 @@ def repository():
 
 
 @pytest.mark.parametrize(
-    ("format", "extension", "email"),
-    [("excel", "xlsx", None), ("pdf", "pdf", "operator@example.com")],
+    ("format", "extension"),
+    [("excel", "xlsx"), ("pdf", "pdf")],
 )
 @pytest.mark.asyncio
 async def test_generate_uploads_report_and_records_the_result(
     repository,
     format,
     extension,
-    email,
 ):
     storage = Mock()
     storage.download_link.return_value = {
@@ -66,7 +66,7 @@ async def test_generate_uploads_report_and_records_the_result(
     progress = Mock()
 
     result, deliveries = await ReportService(repository, webhooks, storage).generate(
-        1, format, email, "report-123", progress
+        1, format, "report-123", progress
     )
 
     repository.find_details.assert_awaited_once_with(1)
@@ -76,11 +76,13 @@ async def test_generate_uploads_report_and_records_the_result(
         f"batch-1-report-123.{extension}",
     )
     storage.download_link.assert_called_once_with(bucket, filename)
-    assert result["filename"] == filename
-    assert result["size"] == len(content)
-    assert result["url"] == "https://storage.example.test/report"
-    assert result["expires_in"] == 604800
-    assert result["expires_at"] == "2024-01-08T12:00:00Z"
+    assert result == {
+        "filename": filename,
+        "size": len(content),
+        "url": "https://storage.example.test/report",
+        "expires_in": 604800,
+        "expires_at": "2024-01-08T12:00:00Z",
+    }
     assert deliveries == [11]
     assert [call.args[0] for call in progress.call_args_list] == [0, 25, 60, 90]
     event, payload = webhooks.record_event.await_args.args
@@ -101,14 +103,13 @@ async def test_generate_uploads_report_and_records_the_result(
                 "Агрегировано": 1,
                 "Осталось": 1,
                 "Процент выполнения": 50,
-                "Средняя скорость (ед./час)": 0.25,
+                "Средняя скорость (ед./час)": 0.5,
             }
         finally:
             workbook.close()
     else:
         assert content.startswith(b"%PDF-")
         assert content.rstrip().endswith(b"%%EOF")
-        assert result["email_status"].startswith("Заглушка:")
 
 
 @pytest.mark.asyncio
@@ -119,7 +120,7 @@ async def test_generate_reports_missing_batch_without_upload_or_event(repository
 
     with pytest.raises(AppException) as error:
         await ReportService(repository, webhooks, storage).generate(
-            99, "excel", None, "report-123", Mock()
+            99, "excel", "report-123", Mock()
         )
 
     assert (error.value.status_code, error.value.code) == (404, "batch_not_found")

@@ -93,7 +93,7 @@ class FileTaskService:
                 raise AppException("Партия не найдена", 404, "batch_not_found")
         try:
             task = await asyncio.to_thread(
-                generate_batch_report.delay, batch_id, data.format, data.email
+                generate_batch_report.delay, batch_id, data.format
             )
         except (OperationalError, OSError) as exc:
             raise AppException(

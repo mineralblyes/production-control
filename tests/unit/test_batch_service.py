@@ -332,6 +332,17 @@ async def test_reopen_batch_clears_closed_at(service, batch):
     cast(AsyncMock, batch_service.invalidate_batch_cache).assert_awaited_once_with(7)
 
 
+async def test_repeated_close_preserves_original_closed_at(service, batch):
+    original_closed_at = NOW.replace(hour=8)
+    batch.is_closed = True
+    batch.closed_at = original_closed_at
+
+    result = await service.update_batch(7, BatchUpdate(is_closed=True))
+
+    assert result.closed_at == batch.closed_at == original_closed_at
+    service.webhook_service.record_event.assert_not_awaited()
+
+
 async def test_update_batch_reassigns_work_center_by_identifier(service, batch):
     service.work_center_repository.find_work_center_by_identifier.return_value = (
         WorkCenter(id=6, identifier="RC-002", name="Цех №2")

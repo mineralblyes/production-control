@@ -1,5 +1,4 @@
 import asyncio
-import logging
 from collections.abc import Callable
 from datetime import UTC, datetime
 
@@ -9,9 +8,8 @@ from ...data.repositories.batch_repository import BatchRepository
 from ...storage.minio_service import MinioService
 from ...utils.excel_generator import generate_excel_report
 from ...utils.pdf_generator import generate_pdf_report
+from .analytics_service import batch_elapsed_hours
 from .webhook_service import WebhookService
-
-logger = logging.getLogger(__name__)
 
 
 class ReportService:
@@ -29,11 +27,9 @@ class ReportService:
         self,
         batch_id: int,
         format: str,
-        email: str | None,
         task_id: str,
         report_progress: Callable[[int], None],
     ) -> tuple[dict, list[int]]:
-    
         report_progress(0)
         async with self.repository.session.begin():
             details = await self.repository.find_details(batch_id)
@@ -43,10 +39,7 @@ class ReportService:
             now = datetime.now(UTC)
             total = len(products)
             aggregated = sum(product.is_aggregated for product in products)
-            elapsed = max(
-                0.0,
-                (min(now, batch.shift_end) - batch.shift_start).total_seconds() / 3600,
-            )
+            elapsed = batch_elapsed_hours(batch, now)
             data = {
                 "batch": [
                     ("Номер", batch.batch_number),
@@ -107,10 +100,6 @@ class ReportService:
             "filename": filename,
             "size": len(content),
         }
-        if email:
-            # shortcut: email пока не подключён по решению пользователя; заменить при подключении SMTP.
-            logger.warning("Отправка email для отчётов пока не подключена")
-            result["email_status"] = "Заглушка: отправка email в проекте не подключена"
         report_progress(90)
         async with self.repository.session.begin():
             delivery_ids = await self.webhooks.record_event(

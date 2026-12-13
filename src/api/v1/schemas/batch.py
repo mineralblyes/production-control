@@ -2,7 +2,7 @@ from datetime import UTC, date, datetime
 from typing import Annotated, Literal
 from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from .common import PaginationParams
 from .product import ProductRead
@@ -221,9 +221,6 @@ class BatchExportRequest(BaseModel):
 
 class BatchReportRequest(BaseModel):
     format: Literal["excel", "pdf"]
-    email: EmailStr | None = None
-
-    model_config = {"extra": "forbid"}
 
 
 class BatchImportError(BaseModel):
@@ -239,10 +236,9 @@ class BatchImportResult(BaseModel):
 
 
 class BatchUpdate(BaseModel):
-    """Схема для обновления партии (всё опционально кроме: id, batch_number, batch_date)"""
+    """Изменяемые клиентом поля партии."""
     ### id: int
     is_closed: bool | None = None
-    closed_at: datetime | None = None
     task_description: str | None = Field(None, max_length=2000)
     work_center_id: int | None = Field(None, ge=-2_147_483_648, le=2_147_483_647)
     work_center_identifier: str | None = Field(None, min_length=1, max_length=100)
@@ -257,14 +253,14 @@ class BatchUpdate(BaseModel):
 
     model_config = {"extra": "forbid"}
 
-    @field_validator("closed_at", "shift_start", "shift_end")
+    @field_validator("shift_start", "shift_end")
     @classmethod
     def normalize_datetime(cls, value: datetime | None) -> datetime | None:
         return _as_utc(value) if value is not None else None
 
     @model_validator(mode="after")
     def check_fields(self):
-        for field in self.model_fields_set - {"closed_at"}:
+        for field in self.model_fields_set:
             if getattr(self, field) is None:
                 raise ValueError(f"{field} не может быть null")
         if self.work_center_id is not None and self.work_center_identifier is not None:

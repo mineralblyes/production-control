@@ -126,7 +126,7 @@ async def get_batch_statistics(
     "/{batch_id}",
     response_model = BatchDetail,
     summary = "Изменение партии",
-    description = "Изменяет поля партии, кроме ID, номера и даты. При закрытии устанавливает closed_at, при повторном открытии сбрасывает его.",
+    description = "Изменяет поля партии, кроме ID, номера, даты и closed_at. При закрытии устанавливает closed_at, при повторном открытии сбрасывает его.",
 )
 async def update_batch(
     batch_id: int,

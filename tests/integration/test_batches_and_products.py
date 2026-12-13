@@ -285,6 +285,31 @@ async def test_patch_batch_rejects_immutable_fields(
     batch_service.batch_repository.find_details.assert_not_awaited()
 
 
+@pytest.mark.parametrize(
+    ("is_closed", "closed_at"),
+    [(False, "2024-01-30T09:00:00Z"), (True, None)],
+)
+async def test_patch_batch_rejects_client_supplied_closed_at(
+    client,
+    batch_service,
+    batch,
+    work_center,
+    is_closed,
+    closed_at,
+):
+    batch.is_closed = is_closed
+    original = batch.shift_end if is_closed else None
+    batch.closed_at = original
+    batch_service.batch_repository.find_details.return_value = (batch, work_center, [])
+
+    response = await client.patch(f"{BATCHES}/1", json={"closed_at": closed_at})
+
+    assert response.status_code == 422
+    assert response.json()["code"] == "validation_error"
+    assert batch.closed_at == original
+    batch_service.batch_repository.find_details.assert_not_awaited()
+
+
 async def test_batch_statistics_http_response(
     client,
     batch_service,
