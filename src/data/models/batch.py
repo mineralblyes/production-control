@@ -11,6 +11,10 @@ class Batch(Base):
     __tablename__ = "batches"
     __table_args__ = (
         CheckConstraint("shift_end > shift_start", name="check_batches_shift_range"),
+        CheckConstraint(
+            "is_closed = (closed_at IS NOT NULL)",
+            name="check_batches_closed_at_matches_status",
+        ),
         UniqueConstraint("batch_number", "batch_date", name="unique_batches_number_date"),
         Index("index_batches_shift_start_shift_end", "shift_start", "shift_end"),
     )
