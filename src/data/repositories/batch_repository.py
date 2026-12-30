@@ -198,6 +198,23 @@ class BatchRepository(BaseRepository[Batch]):
             .group_by(Batch.shift, WorkCenter.id, WorkCenter.identifier, WorkCenter.name)
         )).all()
 
+    async def count_aggregated(
+        self,
+        start: datetime,
+        end: datetime,
+        work_center_name: str | None,
+    ) -> int:
+        query = select(func.count()).select_from(Product).where(
+            Product.aggregated_at >= start, Product.aggregated_at < end
+        )
+        if work_center_name is not None:
+            query = (
+                query.join(Batch, Batch.id == Product.batch_id)
+                .join(WorkCenter, WorkCenter.id == Batch.work_center_id)
+                .where(WorkCenter.name == work_center_name)
+            )
+        return await self.session.scalar(query) or 0
+
     async def dashboard_today(
         self,
         start: datetime,

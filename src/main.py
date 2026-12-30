@@ -31,7 +31,7 @@ async def lifespan(app: FastAPI):
     """
 
     try:
-        await init_db()         # Разкомментить когда есть PostgreSQL
+        await init_db()           # Разкомментить когда есть PostgreSQL
         print("🟢 App start 🟢") # Startup
         yield
     finally:

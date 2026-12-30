@@ -1,4 +1,4 @@
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from statistics import fmean
 from zoneinfo import ZoneInfo
 
@@ -63,7 +63,22 @@ async def compare_batches(
     )
 
 
-async def get_dashboard(repository: BatchRepository) -> dict:
+async def get_dashboard(
+    repository: BatchRepository,
+    day: date | None = None,
+    work_center_name: str | None = None,
+) -> dict:
+    if day is not None or work_center_name is not None:
+        moscow = ZoneInfo("Europe/Moscow")
+        day = day or datetime.now(moscow).date()
+        midnight = datetime.combine(day, time.min, moscow)
+        count = await repository.count_aggregated(
+            midnight.astimezone(UTC),
+            (midnight + timedelta(days=1)).astimezone(UTC),
+            work_center_name,
+        )
+        return {"day": day.isoformat(), "work_center_name": work_center_name, "products_aggregated": count}
+
     return await refresh_dashboard_cache(lambda: load_dashboard(repository), prefer_cached=True)
 
 

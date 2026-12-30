@@ -7,7 +7,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
     model_api_key: SecretStr = SecretStr("")
-    llm_model: str = ""
+    llm_base_url: str | None = None
+    llm_model: str | None = None
     llm_timeout: float = Field(default=20, gt=0)
     llm_max_tokens: int = Field(default=2048, gt=0)
     llm_max_retries: int = Field(default=2, ge=0)

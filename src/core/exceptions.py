@@ -16,6 +16,10 @@ def _status_code_name(status_code: int) -> str:
         return f"http_{status_code}"
 
 
+class DatabaseUnavailable(ConnectionError):
+    pass
+
+
 class AppException(Exception):
     def __init__(
         self,
@@ -33,6 +37,13 @@ class AppException(Exception):
 
 
 def register_exception_handlers(app: FastAPI) -> None:
+    @app.exception_handler(DatabaseUnavailable)
+    async def database_unavailable(request: Request, exc: DatabaseUnavailable):
+        return JSONResponse(
+            status_code=503,
+            content={"detail": "Нет подключения к БД", "code": "database_unavailable"},
+        )
+
     @app.exception_handler(AppException)
     async def app_error(request: Request, exc: AppException):
         return JSONResponse(
