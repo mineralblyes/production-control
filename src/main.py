@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
 
-from .api.v1.routers import health, batches, products, tasks, webhooks, analytics
+from .api.v1.routers import health, batches, products, tasks, webhooks, analytics, agent
 from .core.config import settings
 from .core.database import dispose_engine, init_db
 from .core.exceptions import register_exception_handlers
@@ -64,19 +64,6 @@ async def root():
     )
 
 
-# @app.get("/")
-# async def root(request: Request):
-#     """Корневой эндпоинт"""
-#     return {
-#         "Message": "Hi!",
-#         "App": settings.app_title,
-#         "Description": settings.app_description,
-#         "Version": settings.app_version,
-#         "Docs": str(request.url_for("swagger_ui_html")),
-#         }
-
-
-
 # ================================================ ROUTERS ================================================
 
 
@@ -103,6 +90,10 @@ app.include_router(
 )
 app.include_router(
     analytics.router,
+    prefix=settings.api_v1_prefix,
+)
+app.include_router(
+    agent.router,
     prefix=settings.api_v1_prefix,
 )
 

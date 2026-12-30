@@ -1,11 +1,18 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field, HttpUrl
+from pydantic import Field, HttpUrl, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
+    model_api_key: SecretStr = SecretStr("")
+    llm_model: str = ""
+    llm_timeout: float = Field(default=20, gt=0)
+    llm_max_tokens: int = Field(default=2048, gt=0)
+    llm_max_retries: int = Field(default=2, ge=0)
+    llm_max_calls: int = Field(default=6, gt=0)
+
     model_config = SettingsConfigDict(
         env_file=".env",
         case_sensitive=False,
